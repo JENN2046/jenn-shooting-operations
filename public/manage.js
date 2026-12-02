@@ -13,7 +13,14 @@ function savePending(value){pending=value;if(value)sessionStorage.setItem('jso.p
 function fail(result){return new Error(messages[result.code]||`操作未完成：${result.code||'请稍后核对'}`);}
 messages.SCHEDULE_PAST_INTERVAL='提案开始时间已经过去，未采用。请重新生成并核对。';
 async function api(path,body,signal){const init={signal,method:body?'POST':'GET',headers:{...(browserSession.enabled?{}:{Authorization:`Bearer ${token}`}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined};const response=await(browserSession.enabled?browserSession.request(path,init):fetch(path,init));let result;try{result=await response.json();}catch{throw new Error('响应无法确认，请核对原操作结果。');}if(!response.ok||!result.ok)throw Object.assign(fail(result),{definite:response.status<500,result});return result;}
-async function mutation(path,body){if(pending)throw new Error('请先核对上一次操作。');savePending({path,body,id:body.operationId||body.decisionId||body.submission?.operationId||(body.eventId?`admin:${body.eventId}`:undefined)});try{const r=await api(path,body);savePending(null);return r;}catch(e){if(e.definite)savePending(null);throw e;}}
+const managementOffline=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
+async function mutation(path,body){
+ if(pending)throw new Error('请先核对上一次操作。');
+ if(managementOffline())throw new Error('离线，未提交。请联网后检查当前输入再保存。');
+ savePending({path,body,id:body.operationId||body.decisionId||body.submission?.operationId||(body.eventId?`admin:${body.eventId}`:undefined)});
+ try{const r=await api(path,body);savePending(null);return r;}
+ catch(e){if(e.definite){savePending(null);throw e;}throw new Error('操作结果待核对。请查原回执，不要重新提交。');}
+}
 async function work(fn){if(busy)return;busy=true;syncBusy();say('正在处理…');try{await fn();if($('#message').textContent==='正在处理…')say('已更新当前显示。');}catch(e){say(e.message);}finally{busy=false;syncBusy();}}
 function newId(prefix){return `${prefix}-${crypto.randomUUID()}`;}
 const row=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
@@ -31,7 +38,37 @@ function exceptionRow(value={date:'',status:'closed',windows:[]}){
  e.values=()=>({date:date.value,status:select.value,windows:select.value==='closed'?[]:[{start:times[0].value,end:times[1].value},...(times[2].value||times[3].value?[{start:times[2].value,end:times[3].value}]:[])]});$('#exceptions').append(e);
 }
 function invalidate(){preview=null;$('#preview').hidden=true;}
-function beginReschedule(s){editing=s;$('#reschedule-form').hidden=false;$('#edit-title').textContent=`调整 ${s.requestNames?.join('、')||'拍摄场次'}`;const start=local(s.plannedStart).split(' '),end=local(s.plannedEnd).split(' ');$('#shoot-date').value=start[0];$('#shoot-start').value=start[1];$('#shoot-end').value=end[1];$('#buffer-note').textContent=`拍后保留 ${s.bufferAfterMinutes} 分钟。改期不会发送外部通知。`;$('#shoot-date').focus();}
+function beginReschedule(s){clearReschedulePreview();editing=s;markScheduleTarget(s.id);$('#reschedule-form').hidden=false;$('#edit-title').textContent=`调整 ${s.requestNames?.join('、')||'拍摄场次'}`;const start=local(s.plannedStart).split(' '),end=local(s.plannedEnd).split(' ');$('#shoot-date').value=start[0];$('#shoot-start').value=start[1];$('#shoot-end').value=end[1];$('#buffer-note').textContent=`拍后保留 ${s.bufferAfterMinutes} 分钟。改期不会发送外部通知。`;$('#shoot-date').focus();$('#reschedule-form').scrollIntoView?.({block:'nearest'});}
+let rescheduleChoice=null;
+function canReschedule(s){return Boolean(s&&!s.hasRunHistory&&s.lockStatus==='unlocked'&&s.status!=='cancelled');}
+function clearRescheduleChoices(){
+ rescheduleChoice=null;
+ $('#reschedule-choices').hidden=true;$('#reschedule-choice-list').replaceChildren();
+}
+function showRescheduleChoices(order,bindings,snapshot){
+ const current={snapshot,orderId:order.id};
+ rescheduleChoice=current;
+ const panel=$('#reschedule-choices'),list=$('#reschedule-choice-list'),title=$('#reschedule-choice-title');
+ title.textContent='请选择要改期的场次：'+order.name;
+ list.replaceChildren(...[...bindings].sort((a,b)=>a.plannedStart.localeCompare(b.plannedStart)||a.id.localeCompare(b.id)).map(s=>{
+  const li=row('li',`${local(s.plannedStart)} — ${local(s.plannedEnd)} · ${s.requestNames?.join('、')||s.id}`);
+  if(!canReschedule(s)){li.append(row('small','此场有执行记录或被锁定，不能改期。'));return li;}
+  const b=row('button','选这场');b.type='button';
+  b.setAttribute?.('aria-label','选择 '+local(s.plannedStart)+' 场次 '+s.id);
+  b.addEventListener('click',()=>{
+   if(rescheduleChoice!==current)return;
+   if(busy||pending){say('请先核对当前管理操作。');return;}
+   if(pageDraftDirty||editing){say('请先处理未保存的页面编辑。');return;}
+   const stillBound=snapshot.sessions.some(v=>v.id===s.id&&v.status==='confirmed'&&v.requestIds.includes(order.id));
+   if(state!==snapshot||dailySnapshot!==snapshot||!stillBound||!canReschedule(state.sessions.find(v=>v.id===s.id&&v.requestIds.includes(order.id)))){
+    clearRescheduleChoices();say('这组场次已变化，请从订单重新选择。');return;
+   }
+   openDailyEntry('reschedule','scheduleItem',s.id,snapshot);
+  });
+  li.append(b);return li;
+ }));
+ goWorkbench('schedule');panel.hidden=false;title.scrollIntoView?.({block:'start'});title.focus();
+}
 const dailyStatus={notStarted:'待开始',scheduled:'待开始',shooting:'拍摄中',blocked:'受阻',completed:'已完成',cancelled:'已取消',unknown:'事实待核对'};
 function dailyEntry(text,action,type,id,snapshot,sourceFacts=null,primary=false){
  const button=row('button',text);button.type='button';button.className=primary?'daily-action daily-primary':'daily-action secondary';button.dataset.dailyAction=action;
@@ -42,40 +79,88 @@ function dailyEntry(text,action,type,id,snapshot,sourceFacts=null,primary=false)
 function openDailyEntry(action,type,id,snapshot,sourceFacts){
  if(busy||pending){say('请先核对当前管理操作。');return;}
  if(snapshot!==state){say('作业已更新，当前编辑仍使用原版本；请先处理编辑并刷新，再选择快捷入口。');return;}
- const focus=id=>{$('#'+id)?.scrollIntoView?.({block:'start',behavior:'smooth'});$('#'+id)?.focus?.();};
+ const focus=id=>{
+  const view={'order-panel':'orders','order-sample':'orders','proposal-panel':'schedule','reschedule-panel':'schedule','dynamic-panel':'schedule','dynamic-end':'schedule','actual-item':'field'}[id];
+  if(view==='field'&&browserSession.enabled){goWorkbench('field',{scheduleItemId:session?.id});return;}
+  if(view)goWorkbench(view);
+  if(id==='proposal-panel')$('#schedule-proposal').open=true;
+  if(id==='dynamic-panel'||id==='dynamic-end')$('#schedule-adjustment').open=true;
+  $('#'+id)?.scrollIntoView?.({block:'start'});$('#'+id)?.focus?.();
+ };
  let session=state.sessions.find(s=>s.id===id);const order=state.orderFacts.find(r=>r.id===id);
- if(type==='request'&&['reschedule','dayAdjustment','selectActual','reconcile'].includes(action)){
+ if(type==='request'&&['reschedule','dayAdjustment','ownerField','selectActual','reconcile','viewRun'].includes(action)){
   const bindings=state.sessions.filter(s=>sourceFacts?.scheduleItemIds?.includes(s.id)&&s.requestIds.includes(id)&&s.status!=='cancelled');
-  if(bindings.length!==1){say('此订单没有唯一可选场次，请在下方明确选择并核对。');focus('reschedule-panel');return;}
+  if(bindings.length!==1){
+   if(action==='reschedule'&&order&&bindings.length>1){
+    if(pageDraftDirty||editing){say('请先处理未保存的页面编辑。');return;}
+    showRescheduleChoices(order,bindings,snapshot);say('此订单有多个绑定场次，请明确选择。');return;
+   }
+   if(action==='reschedule')clearRescheduleChoices();
+   say('此订单没有唯一可选场次，请在下方明确选择并核对。');focus('reschedule-panel');return;
+  }
   session=bindings[0];
  }
- if(action==='ownerField'){if(browserSession.enabled)showView(true);else focus('actual-item');return;}
- if(action==='proposal'){focus('proposal-panel');return;}
- if(action==='duration'){const form=[...$('#requests').children].find(form=>form.dataset.requestId===id);(form||$('#durations-panel')).scrollIntoView?.({block:'start'});form?.querySelector?.('input')?.focus();return;}
- if(action==='editOrder'){
-  if(pageDraftDirty||editingOrder||referenceFiles.length){say('请先处理未保存的订单或页面编辑。');return;}
-  if(order?.editable&&order.shootingSubtype!=='细节')beginOrderEdit(order);focus('order-panel');return;
+ // A shortcut must not quietly reuse the previous selection when its own
+ // session is absent from the destination control (e.g. no longer confirmed).
+ const choose=(key,message)=>{
+  const choice=$('#'+key);
+  if(!session||!Array.from(choice.options??choice.children).some(option=>option.value===session.id)){
+   say(message);return false;
+  }
+  choice.value=session.id;rememberChoice(key);$('#'+key+'-notice').textContent='';return true;
+ };
+ if(action==='ownerField'&&browserSession.enabled){
+  if(!session||session.status!=='confirmed'){say('该场次已不可选，请刷新核对。');return;}
+  showView(true,session.id);return;
+ }
+ if(action==='proposal'){
+  if(type!=='request'||!snapshot.dailyOperations?.readyUnscheduledOrders.some(r=>r.id===id)){say('此单已不在可排列表中，请刷新核对。');return;}
+  proposalSourceOrderId=id;renderProposalContext(snapshot);focus('proposal-panel');return;
+ }
+ if(action==='duration'){
+  const form=orderDurationForm(id);
+  if(!form||$('#order-panel').hidden){say('未找到该订单的逐单时长表单，请刷新核对。');return;}
+  if((orderDraftDirty&&(orderTask?.mode!=='duration'||orderTask.id!==id))||editingOrder||referenceFiles.length){say('请先保存或放弃当前订单编辑。');return;}
+  goWorkbench('orders');$('#duration-editor').open=true;showOrderTask('duration',id,false);form.querySelector?.('input')?.focus();return;
+ }
+ if(action==='editOrder'||action==='sample'){
+  if(pageDraftDirty||orderDraftDirty||editingOrder||referenceFiles.length){say('请先保存或放弃当前编辑。');return;}
+  if($('#order-panel').hidden||!order?.editable||order.shootingSubtype==='细节'){say('该订单当前不可维护，请刷新核对。');return;}
+  goWorkbench('orders');beginOrderEdit(order);showOrderTask(action==='sample'?'sample':'edit',id,action!=='sample');if(action==='sample')$('#order-sample').focus?.();return;
  }
  if(action==='reschedule'){
   if(pageDraftDirty||editing){say('请先处理未保存的页面编辑。');return;}
-  if(session&&!session.hasRunHistory&&session.lockStatus==='unlocked'&&session.status!=='cancelled')beginReschedule(session);
+  if(canReschedule(session)){clearRescheduleChoices();beginReschedule(session);}
   else say('此场已有执行记录或被锁定，请先核对实际执行或当天动态调整。');
   focus('reschedule-panel');return;
  }
  if(action==='dayAdjustment'){
   if(pageDraftDirty||dayPreview){say('请先处理未保存的动态调整或页面编辑。');focus('dynamic-panel');return;}
-  if(session&&local(session.plannedStart).slice(0,10)===state.businessToday){$('#dynamic-item').value=session.id;rememberChoice('dynamic-item');selectDynamic();}
-  focus('dynamic-panel');return;
+  if(!choose('dynamic-item','该场次不在当天可调整列表中，未切换场次。'))return;
+  selectDynamic();focus('dynamic-end');return;
  }
- if(action==='selectActual'||action==='reconcile'||action==='viewRun'){
-  if(session){$('#actual-item').value=session.id;rememberChoice('actual-item');}focus('actual-item');return;
+ if(['ownerField','selectActual','reconcile','viewRun'].includes(action)){
+  if(choose('actual-item','该场次不在可登记列表中，未切换场次。'))focus('actual-item');return;
  }
  focus('identity');
 }
-function clearDailyView(){dailySnapshot=null;dailyExpanded.attention=false;dailyExpanded.ready=false;$('#management-shell').dataset.authenticated='false';}
+let proposalSourceOrderId=null;
+function renderProposalContext(snapshot){
+ const status=$('#proposal-context');
+ status.hidden=!proposalSourceOrderId;
+ const source=snapshot?.dailyOperations?.readyUnscheduledOrders.find(r=>r.id===proposalSourceOrderId);
+ status.textContent=!proposalSourceOrderId?'':source
+  ?`来自订单：${source.name} · 期望 ${source.desiredDate||'未填'}。仅供核对，提案仍按下方日期范围生成。`
+  :'来源订单已不在可排列表中。日期和已有提案未改，请先核对。';
+}
+function clearDailyView(){clearRescheduleChoices();dailySnapshot=null;dailyExpanded.attention=false;dailyExpanded.ready=false;proposalSourceOrderId=null;renderProposalContext(null);$('#management-shell').dataset.authenticated='false';}
 function renderDaily(snapshot){
+ if(reschedulePreview&&(reschedulePreview.snapshot!==snapshot||snapshot.writeAdmission==='disabled'))clearReschedulePreview();
+ if(rescheduleChoice&&rescheduleChoice.snapshot!==snapshot)clearRescheduleChoices();
  dailySnapshot=snapshot;
+ renderProposalContext(snapshot);
  const daily=snapshot.dailyOperations;$('#daily-panel').hidden=!daily;
+ $('#daily-insert').hidden=!daily||snapshot.principal.role!=='administrator'||snapshot.writeAdmission==='disabled';
  if(!daily)return;
  $('#daily-date').textContent=daily.date+' · 北京时间';
  $('#daily-summary').replaceChildren();
@@ -83,25 +168,39 @@ function renderDaily(snapshot){
   const stat=row('div','');stat.className='daily-stat';stat.append(row('strong',String(value)),row('span',label));$('#daily-summary').append(stat);
  }
  function card(target,title,session){
-  const out=$('#'+target);out.replaceChildren(row('h3',title));
+  const out=$('#'+target);
+  const expanded=out.children&&[...out.children].some(n=>n.dataset?.dailyDetails===session?.id&&n.open);
+  out.replaceChildren(row('h3',title));
   if(!session){out.append(row('p',title==='当前拍摄'?'没有唯一执行中场次，请查看待处理。':'暂无待开始场次。'));return;}
-  out.append(row('strong',session.requestNames.join('、')||session.id),row('p',dailyStatus[session.runStatus]||'事实待核对'),row('p',`计划 ${local(session.plannedStart)} — ${local(session.plannedEnd)} · 缓冲 ${session.bufferAfterMinutes??'未确定'} 分钟`));
-  if(session.startedAt)out.append(row('p','实际开始 '+local(session.startedAt)+(session.elapsedMinutes!==null?` · 已过 ${session.elapsedMinutes} 分钟`:'')));
-  if(session.completedAt)out.append(row('p','实际完成 '+local(session.completedAt)));
-  if(session.confirmedForecast)out.append(row('p','已确认预计结束 '+local(session.confirmedForecast.estimatedEnd)+'（不是实际完成）'));
+  const short=instant=>{const t=local(instant);return t.startsWith(daily.date+' ')?t.slice(11):t;};
+  const name=row('strong',session.requestNames.join('、')||session.id);name.id=target+'-name';name.className='daily-card-name';
+  const status=row('small',dailyStatus[session.runStatus]||'事实待核对');status.className='daily-card-status';status.dataset.runStatus=session.runStatus;
+  const time=row('p',`计划 ${short(session.plannedStart)}–${short(session.plannedEnd)}`);time.className='daily-card-time';
+  out.append(name,status,time);
+  if(session.confirmedForecast)out.append(row('p','已确认预计结束 '+short(session.confirmedForecast.estimatedEnd)+'（不是实际完成）'));
+  if(title==='下一场'&&session.orders.length)out.append(row('p',session.orders.every(o=>o.sampleStatus==='arrivedVerified')?'样品已核实':'样品尚未核实'));
+  const details=row('details','');details.className='daily-card-details';details.dataset.dailyDetails=session.id;details.open=expanded;
+  details.append(row('summary','场次详情与其他操作'),row('p',`原计划 ${local(session.plannedStart)} — ${local(session.plannedEnd)}；缓冲 ${session.bufferAfterMinutes??'未确定'} 分钟`));
+  if(session.startedAt)details.append(row('p','实际开始 '+local(session.startedAt)+(session.elapsedMinutes!==null?` · 已过 ${session.elapsedMinutes} 分钟`:'')));
+  if(session.completedAt)details.append(row('p','实际完成 '+local(session.completedAt)));
   if(title==='下一场'){
-   out.append(row('p',session.orders.map(order=>`${order.shootingSubtype} · ${order.sampleStatus==='arrivedVerified'?'样品已核实': '样品尚未核实'}`).join('；')));
-   out.append(row('p',`计划拍摄 ${Math.round((Date.parse(session.plannedEnd)-Date.parse(session.plannedStart))/60000)} 分钟`));
-   if(daily.summary.gapToNextMinutes!==null)out.append(row('p',`与当前场的计划间隔 ${daily.summary.gapToNextMinutes} 分钟`));
+   details.append(row('p',session.orders.map(order=>`${order.shootingSubtype} · ${order.sampleStatus==='arrivedVerified'?'样品已核实':'样品尚未核实'}`).join('；')));
+   details.append(row('p',`计划拍摄 ${Math.round((Date.parse(session.plannedEnd)-Date.parse(session.plannedStart))/60000)} 分钟`));
+   if(daily.summary.gapToNextMinutes!==null)details.append(row('p',`与当前场的计划间隔 ${daily.summary.gapToNextMinutes} 分钟`));
   }
-  out.append(referenceGallery(session.referenceImages,()=>token));
-  if(!session.referenceImagesAvailable)out.append(row('small','暂无参考图'));
+  if(session.referenceImagesAvailable)details.append(referenceGallery(session.referenceImages,()=>token));
   if(snapshot.principal.role==='administrator'){
-   const owner=dailyEntry('本人现场','ownerField','scheduleItem',session.id,snapshot,null,title==='当前拍摄');
-   const actual=dailyEntry(title==='下一场'?'查看并开拍':'查看实际执行','selectActual','scheduleItem',session.id,snapshot,null,title==='下一场');
-   out.append(...(title==='下一场'?[actual,owner]:[owner,actual]),dailyEntry('当天动态调整','dayAdjustment','scheduleItem',session.id,snapshot));
+   const ownerPrimary=browserSession.enabled||title==='当前拍摄';
+   const owner=dailyEntry('本人现场','ownerField','scheduleItem',session.id,snapshot,null,ownerPrimary);
+   const actual=dailyEntry(title==='下一场'?'查看并开拍':'查看实际执行','selectActual','scheduleItem',session.id,snapshot,null,!ownerPrimary);
+   owner.setAttribute?.('aria-describedby',name.id);
+   actual.setAttribute?.('aria-describedby',name.id);
+   out.append(ownerPrimary?owner:actual);
+   if(!browserSession.enabled)details.append(ownerPrimary?actual:owner);
+   details.append(dailyEntry('当天动态调整','dayAdjustment','scheduleItem',session.id,snapshot));
   }
-  if(!session.hasRunHistory&&session.lockStatus==='unlocked')out.append(dailyEntry('改期','reschedule','scheduleItem',session.id,snapshot));
+  if(!session.hasRunHistory&&session.lockStatus==='unlocked')details.append(dailyEntry('改期','reschedule','scheduleItem',session.id,snapshot));
+  out.append(details);
  }
  card('daily-current','当前拍摄',daily.currentSession);card('daily-next','下一场',daily.nextSession);
  // Presentation only: keep API facts and ordering intact. Ready orders already
@@ -124,7 +223,8 @@ function renderDaily(snapshot){
    :facts.requestId?`期望 ${facts.desiredDate||'未填'} · ${sample[facts.sampleStatus]||'样品待核实'} · ${facts.duration?facts.duration.durationMs/60000+' 分钟':'时长待填'}`:item.reason;
   const severity=row('span',({critical:'阻塞',warning:'需核对',info:'提醒'})[item.severity]||'需核对');severity.className='daily-severity';
   line.append(severity,row('strong',name+' · '+item.summary),row('small',evidence));
-  line.append(dailyEntry(actionLabels[item.recommendedAction]||'查看记录',item.recommendedAction,item.entityType,item.entityId,snapshot,item.sourceFacts));$('#daily-attention').append(line);
+   const action=item.code==='SAMPLE_NOT_READY'&&item.recommendedAction==='editOrder'&&order?.editable&&order.shootingSubtype!=='细节'?'sample':item.recommendedAction;
+   line.append(dailyEntry(action==='sample'?'核对样品':actionLabels[action]||'查看记录',action,item.entityType,item.entityId,snapshot,item.sourceFacts));$('#daily-attention').append(line);
  }
  $('#daily-attention-empty').hidden=attention.length>0;
  $('#daily-ready-title').textContent=`可排但未排订单 · ${visibleReady.length}`;$('#daily-ready').replaceChildren();
@@ -137,13 +237,51 @@ for(const key of ['attention','ready'])$('#daily-'+key+'-toggle').addEventListen
  if(busy||pending||!dailySnapshot)return;
  dailyExpanded[key]=!dailyExpanded[key];renderDaily(dailySnapshot);syncBusy();
 });
+$('#daily-insert').addEventListener('click',()=>{
+ if(busy||pending||!state||state!==dailySnapshot||$('#daily-insert').hidden||$('#order-panel').hidden){say('请先核对当前状态，再登记插单。');return;}
+ if(pageDraftDirty||editingOrder||referenceFiles.length){say('请先处理手头的草稿，再登记插单。');return;}
+ goWorkbench('orders');$('#order-editor').open=true;$('#order-form').scrollIntoView?.({block:'start'});$('#order-name').focus();
+ say('先登记订单、核对样品并填写逐单时长；不会直接插入已确认的排程。');
+});
+function markScheduleTarget(id){
+ for(const card of $('#sessions').children)if(card.dataset.scheduleItemId){
+  card.dataset.selected=card.dataset.scheduleItemId===id?'true':'false';
+ }
+}
 function renderSessions(snapshot){
- $('#sessions').replaceChildren();for(const s of snapshot.sessions){const e=row('div','');e.className='session';e.dataset.scheduleItemId=s.id;e.append(row('strong',s.requestNames?.join('、')||'未命名拍摄'),row('p',`${local(s.plannedStart)} — ${local(s.plannedEnd)} · 缓冲 ${s.bufferAfterMinutes??'未确定'} 分钟`));const b=row('button','调整时间');b.type='button';b.disabled=s.hasRunHistory||s.lockStatus!=='unlocked'||s.status==='cancelled';b.dataset.locked=b.disabled?'yes':'';b.addEventListener('click',()=>beginReschedule(s));e.append(b);$('#sessions').append(e);}
- if(!snapshot.sessions.length)$('#sessions').append(row('p','暂无已排场次。'));
+ const list=$('#sessions'),today=snapshot.businessToday,groups=new Map();
+ list.replaceChildren();
+ for(const s of snapshot.sessions){
+  const day=local(s.plannedStart).slice(0,10);
+  if(!groups.has(day))groups.set(day,[]);
+  groups.get(day).push(s);
+ }
+ const rank=day=>day===today?0:day>today?1:2;
+ const days=[...groups.keys()].sort((a,b)=>rank(a)-rank(b)||(rank(a)===2?b.localeCompare(a):a.localeCompare(b)));
+ if(!days.length){list.append(row('p','还没有已排场次。订单准备好后，可从订单进入排程提案。'));return;}
+ for(const day of days){
+  const label=row('h3',day===today?'今天 · '+day:day);label.className='schedule-day';list.append(label);
+  for(const s of groups.get(day).sort((a,b)=>String(a.plannedStart).localeCompare(String(b.plannedStart))||a.id.localeCompare(b.id))){
+   const e=row('article','');e.className='session';e.dataset.scheduleItemId=s.id;
+   const start=local(s.plannedStart),end=local(s.plannedEnd);
+   const time=row('p',start.startsWith(day+' ')?start.slice(11)+' — '+(end.startsWith(day+' ')?end.slice(11):end):start+' — '+end);time.className='schedule-time';
+   const status=s.status==='cancelled'?'已取消':s.status==='confirmed'?(dailyStatus[s.runs?.[0]?.status]||(s.hasRunHistory?'已记录执行':'已确认')):'未确认';
+   const tag=row('small',status+' · 拍后缓冲 '+(s.bufferAfterMinutes??'未确定')+' 分钟');tag.className='schedule-facts';
+   e.append(time,row('strong',s.requestNames?.join('、')||'未命名拍摄'),tag);
+   const b=row('button','调整时间');b.type='button';b.disabled=!canReschedule(s);b.dataset.locked=b.disabled?'yes':'';
+   b.addEventListener('click',()=>{
+    if(busy||pending||editing||state!==snapshot||dailySnapshot!==snapshot||!canReschedule(state.sessions.find(v=>v.id===s.id))){say('请先处理现有草稿或刷新场次，再选择改期。');return;}
+    clearRescheduleChoices();beginReschedule(s);
+   });
+   if(b.disabled)e.append(row('small',s.status==='cancelled'?'已取消，不可改期。':s.hasRunHistory?'已有执行记录，不可改期。':'场次已锁定，不可改期。'));
+   e.append(b);list.append(e);
+  }
+ }
+ markScheduleTarget(editing?.id);
 }
 function render(){
  $('#management-shell').dataset.authenticated='true';
- $('#workspace').hidden=false;$('#login').hidden=true;$('#view-switch').hidden=!browserSession.enabled;$('#identity').textContent=`${state.principal.subjectId} · ${state.writeAdmission==='disabled'?'当前禁写':'可编辑'} · 北京时间`;
+ $('#workspace').hidden=false;$('#login').hidden=true;$('#view-switch').hidden=false;$('#identity').textContent=`${state.principal.subjectId} · ${state.writeAdmission==='disabled'?'当前禁写':'可编辑'} · 北京时间`;
  $('#setup').hidden=state.resources.length>0||state.principal.role!=='administrator';
  const current=active();$('#config-state').textContent=current?'当前规则已生效。后续修改会保留历史版本。':'尚未设置工作日历。';
  $('#calendar-fields').disabled=state.principal.role!=='administrator'||!state.resources.length;
@@ -157,13 +295,13 @@ function render(){
  $('#exceptions').replaceChildren();cal.dateOverrides.forEach(exceptionRow);
  for(const [id,subtype] of durationFields(config)){const rule=config.durationFallbackRules.find(r=>r.shootingSubtype===subtype);$(`#${id}`).value=rule?rule.durationMs/60000:'';}
  const buffers=config.bufferRules.map(r=>r.bufferAfterMinutes);$('#buffer-minutes').value=new Set(buffers).size===1?buffers[0]:'';
- $('#requests').replaceChildren();for(const request of state.requests||[]){const form=document.createElement('form');form.dataset.requestId=request.id;form.append(row('strong',request.name));const label=row('label','预计拍摄分钟数'),input=document.createElement('input');input.type='number';input.min='1';input.max='1440';input.required=true;input.value=request.durationEstimateJson?JSON.parse(request.durationEstimateJson).durationMs/60000:'';label.append(input);form.append(label);const save=row('button','保存该单时长');save.type='submit';form.append(save);form.addEventListener('submit',e=>{e.preventDefault();work(async()=>{await mutation(`/api/v3/business/requests/${encodeURIComponent(request.id)}/duration`,{operationId:newId('DURATION'),requestId:request.id,expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,durationMinutes:Number(input.value)});await refresh();say('逐单时长已保存，已有场次未移动。');});});$('#requests').append(form);}
+ $('#requests').replaceChildren();for(const request of state.requests||[]){const form=document.createElement('form');form.dataset.requestId=request.id;form.append(row('strong',request.name));const label=row('label','预计拍摄分钟数'),input=document.createElement('input');input.type='number';input.min='1';input.max='1440';input.required=true;input.value=request.durationEstimateJson?JSON.parse(request.durationEstimateJson).durationMs/60000:'';label.append(input);form.append(label);const save=row('button','保存该单时长');save.type='submit';form.append(save);const cancel=row('button','放弃时长编辑');cancel.type='button';cancel.className='secondary';cancel.addEventListener('click',()=>{if(busy||pending)return;input.value=request.durationEstimateJson?JSON.parse(request.durationEstimateJson).durationMs/60000:'';orderDraftDirty=false;showOrderTask(null,null,false);$('#order-create').focus?.();});form.append(cancel);form.addEventListener('submit',e=>{e.preventDefault();work(async()=>{await mutation(`/api/v3/business/requests/${encodeURIComponent(request.id)}/duration`,{operationId:newId('DURATION'),requestId:request.id,expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,durationMinutes:Number(input.value)});orderDraftDirty=false;orderTask={mode:'result',id:request.id,expanded:true};await refresh();$('#order-worktitle').focus?.();say('逐单时长已保存，已有场次未移动。');});});$('#requests').append(form);}
  renderSessions(state);
  dayPreview=null;$('#dynamic-preview').hidden=true;renderSessionChoice('dynamic-item',state.sessions.filter(s=>s.status==='confirmed'&&local(s.plannedStart).slice(0,10)===state.businessToday),s=>s.requestNames?.join('、')||s.id);selectDynamic();
  $('#plan-from').value=state.businessToday;$('#plan-through').value=state.businessToday;
  const inactive=state.configs.filter(c=>!c.active&&!c.everActive);published=null;$('#saved-preview').hidden=true;
  $('#saved-version').replaceChildren(...inactive.map(c=>{const o=row('option',`保存于 ${local(c.publishedAt)} · ${c.configVersion.slice(-8)}`);o.value=c.configVersion;return o;}));$('#published').hidden=!inactive.length||state.principal.role!=='administrator';
- renderOrderPanel();renderDaily(state);invalidate();syncBusy();
+ renderOrderPanel();renderDaily(state);invalidate();goWorkbench(workbenchView??workbenchLocation(),{historyMode:'replace'});syncBusy();
 }
 // All user times are explicit Asia/Shanghai; host timezone is irrelevant.
 function local(iso){if(!iso||!Number.isFinite(Date.parse(iso)))return '时间待核对';const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso)).map(v=>[v.type,v.value]));return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;}
@@ -182,7 +320,7 @@ function buildConfig(){const config=draftBase();if(![2,3].includes(config.schema
 function syncSaturday(){$('#anchor-label').hidden=$('#saturday').value!=='alternating';$('#anchor').required=$('#saturday').value==='alternating';}
 $('#saturday').addEventListener('change',syncSaturday);
 $('#login').addEventListener('submit',e=>{e.preventDefault();work(async()=>{const entered=$('#token').value;$('#token').value='';await browserSession.init();if(browserSession.enabled){await browserSession.login(entered);token='';}else token=entered;await refresh();say('已读取工作安排。');});});
-$('#logout').addEventListener('click',async()=>{const confirmed=!browserSession.enabled||await browserSession.logout();token='';state=null;clearDailyView();clearReferenceImages();$('#order-list').replaceChildren();if(!pending)resetOrderForm();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);say(confirmed?'已退出。未确认操作和现场队列仍保留。':'本机已锁定；服务端退出待联网确认。现场队列仍保留。');});
+$('#logout').addEventListener('click',async()=>{const confirmed=!browserSession.enabled||await browserSession.logout();token='';state=null;clearDailyView();clearReferenceImages();$('#order-list').replaceChildren();if(!pending)resetOrderForm();orderTask=null;orderDraftDirty=false;syncOrderTask();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);say(confirmed?'已退出。未确认操作和现场队列仍保留。':'本机已锁定；服务端退出待联网确认。现场队列仍保留。');});
 $('#refresh').addEventListener('click',()=>work(refresh));
 $('#register').addEventListener('click',()=>work(async()=>{if(!state.revisions)throw new Error('尚未建立初始化控制记录，不能在页面自动初始化。');await mutation('/api/v3/business/resources',{operationId:newId('RESOURCE'),expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,resource:state.initialResource});await refresh();say('已登记一个摄影师资源。');}));
 $('#add-exception').addEventListener('click',()=>{pageDraftDirty=true;exceptionRow();invalidate();});$('#calendar-form').addEventListener('input',invalidate);
@@ -204,8 +342,63 @@ $('#inspect-saved').addEventListener('click',()=>work(async()=>{
  published=checked.impact.ok?selected.configVersion:null;publishedBinding={expectedProjectionRevision:checked.expectedProjectionRevision,baseConfigDigest:checked.baseConfigDigest};$('#activate').dataset.locked=published?'':'yes';$('#saved-preview').hidden=false;
 }));
 $('#activate').addEventListener('click',()=>work(async()=>{if(!published)throw new Error('请先核对待生效规则。');await activate(published,publishedBinding);}));
-$('#reschedule-form').addEventListener('submit',e=>{e.preventDefault();work(async()=>{const config=active();if(!config||!editing)throw new Error('请先选择场次及有效日历。');const iso=id=>new Date(`${$('#shoot-date').value}T${$(id).value}:00+08:00`).toISOString();await mutation(`/api/v3/business/schedule-items/${encodeURIComponent(editing.id)}/reschedule`,{operationId:newId('MOVE'),scheduleItemId:editing.id,resourceId:editing.resourceId,plannedStart:iso('#shoot-start'),plannedEnd:iso('#shoot-end'),expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,configDigest:config.configDigest});$('#reschedule-form').hidden=true;editing=null;await refresh();say('改期已保存，未发送外部通知。');});});
-$('#cancel-edit').addEventListener('click',()=>{$('#reschedule-form').hidden=true;editing=null;});
+let reschedulePreview=null;
+function clearReschedulePreview(){
+ reschedulePreview=null;
+ $('#reschedule-preview').hidden=true;$('#reschedule-confirm').dataset.locked='yes';$('#reschedule-confirm').disabled=true;
+ $('#reschedule-preview-note').textContent='';
+}
+Object.assign(messages,{
+ RESCHEDULE_OUTSIDE_WORK_WINDOW:'所选时段连同拍后缓冲不在该日工作时段内。',
+ SCHEDULE_RESOURCE_OVERLAP_OR_UNKNOWN:'与已有安排或缓冲冲突，或占用信息未确认。',
+ RESCHEDULE_PAST_INTERVAL:'原场次或新时段已过，不能改期。',
+ RESCHEDULE_ITEM_IMMUTABLE:'场次已锁定、已取消或有执行记录，不能改期。',
+ RESCHEDULE_NO_CHANGE:'日期和时段与原安排相同。',
+ RESCHEDULE_CONFIG_CONFLICT:'工作日历已变化，请刷新后重新预览。'
+});
+function rescheduleCommand(operationId){
+ if(pending||!state||state!==dailySnapshot||state.writeAdmission==='disabled')throw new Error('请先处理待核对操作或刷新安排，再预览改期。');
+ const config=active(),current=state.sessions.find(s=>s.id===editing?.id);
+ if(!config||!canReschedule(current))throw new Error('请先选择可改期场次及有效日历。');
+ const instant=id=>new Date(`${$('#shoot-date').value}T${$(id).value}:00+08:00`);
+ const from=instant('#shoot-start'),to=instant('#shoot-end');
+ if(!Number.isFinite(+from)||!Number.isFinite(+to)||from>=to)throw new Error('请填写日期，并让结束时间晚于开始时间。');
+ return {operationId,scheduleItemId:current.id,resourceId:current.resourceId,plannedStart:from.toISOString(),plannedEnd:to.toISOString(),expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,configDigest:config.configDigest};
+}
+const reschedulePath=command=>`/api/v3/business/schedule-items/${encodeURIComponent(command.scheduleItemId)}/reschedule`;
+for(const event of ['input','change'])$('#reschedule-form').addEventListener(event,()=>{
+ if(!reschedulePreview)return;
+ clearReschedulePreview();$('#reschedule-preview-note').textContent='时间已更改，旧预览失效。请重新预览后再确认。';
+});
+$('#reschedule-form').addEventListener('submit',e=>{e.preventDefault();work(async()=>{
+ clearReschedulePreview();
+ const snapshot=state,command=rescheduleCommand(newId('MOVE-PREVIEW'));
+ const checked=await api(reschedulePath(command)+'/preview',command);
+ if(state!==snapshot||JSON.stringify(rescheduleCommand(command.operationId))!==JSON.stringify(command))throw new Error('场次或所选时间已变化，请重新预览。');
+ if(checked.before?.scheduleItemId!==command.scheduleItemId||checked.after?.scheduleItemId!==command.scheduleItemId||checked.after?.plannedStart!==command.plannedStart||checked.after?.plannedEnd!==command.plannedEnd)throw new Error('预览与所选场次不一致，未保存。');
+ reschedulePreview={command,snapshot};
+ $('#reschedule-preview-text').textContent=`原安排 ${local(checked.before.plannedStart)} — ${local(checked.before.plannedEnd)}；拟改为 ${local(checked.after.plannedStart)} — ${local(checked.after.plannedEnd)}；拍后缓冲 ${checked.after.bufferAfterMinutes} 分钟。尚未保存。`;
+ const rangeText=value=>{
+  const start=local(value.plannedStart),end=local(value.plannedEnd);
+  return start+' — '+(start.slice(0,10)===end.slice(0,10)?end.slice(11):end);
+ };
+ const comparison=(title,value)=>{
+  const box=row('div','');box.append(row('strong',title),row('p',value));return box;
+ };
+ $('#reschedule-preview-cards').replaceChildren(comparison('原安排',rangeText(checked.before)),comparison('拟改为',rangeText(checked.after)),comparison('拍后缓冲',checked.after.bufferAfterMinutes+' 分钟'));
+ $('#reschedule-preview').hidden=false;$('#reschedule-confirm').dataset.locked='';
+ say('预览通过；核对无误后再确认保存。');
+ $('#reschedule-preview').scrollIntoView?.({block:'nearest'});
+});});
+$('#reschedule-confirm').addEventListener('click',()=>work(async()=>{
+ const previous=reschedulePreview;
+ if(!previous||previous.snapshot!==state||JSON.stringify(rescheduleCommand(previous.command.operationId))!==JSON.stringify(previous.command)){clearReschedulePreview();throw new Error('请先完成当前日期和时段的预览。');}
+ const command={...previous.command,operationId:newId('MOVE')};
+ clearReschedulePreview();
+ await mutation(reschedulePath(command),command);
+ $('#reschedule-form').hidden=true;editing=null;await refresh();say('改期已保存，未发送外部通知。');
+}));
+$('#cancel-edit').addEventListener('click',()=>{clearReschedulePreview();$('#reschedule-form').hidden=true;editing=null;markScheduleTarget(null);});
 $('#reconcile').addEventListener('click',()=>work(async()=>{if(!pending)return;const result=await api(`/api/v3/business/operations/${encodeURIComponent(pending.id)}`);if(result.ok){const wasOrder=pending.path==='/api/v3/business/requests';savePending(null);if(wasOrder)resetOrderForm();await refresh();say('已找到原操作回执，请查看当前状态后继续。');}}));
 $('#proposal-form').addEventListener('submit',e=>{e.preventDefault();work(async()=>{const start=new Date(`${$('#plan-from').value}T00:00:00+08:00`),end=new Date(`${$('#plan-through').value}T00:00:00+08:00`);end.setTime(end.getTime()+86400000);const earliest=Math.ceil((Date.now()+60_000)/60_000)*60_000;if(start.getTime()<earliest)start.setTime(earliest);if(start>=end)throw new Error('规划日期已经过去，请选择今天或以后的可用日期。');proposal=await mutation('/api/v3/business/proposals',{operationId:newId('PLAN'),planningWindowStart:start.toISOString(),planningWindowEnd:end.toISOString(),resourceScope:state.resources.map(r=>r.resource_id)});renderProposal();say('提案已生成，尚未采用。当日规划从当前时间后至少一分钟开始；保存时再次核对。');});});
 function renderProposal(){const p=proposal.proposal;const out=$('#proposal');out.replaceChildren();const items=JSON.parse(p.proposedItemsJson),diagnostics=JSON.parse(p.diagnosticsJson);for(const i of items)out.append(row('p',`${i.requestId} · ${local(i.plannedStart)} — ${local(i.plannedEnd)}`));for(const d of diagnostics)out.append(row('p',`待处理：${d.code} ${d.requestId||''}`));if(!items.length)out.append(row('p','没有可采用场次，请完善任务资料或调整范围。'));
@@ -227,6 +420,29 @@ function renderSessionChoice(id,sessions,label){
  rememberChoice(id);
 }
 for(const id of ['actual-item','dynamic-item'])$('#'+id).addEventListener('change',()=>{rememberChoice(id);$('#'+id+'-notice').textContent='';});
+function renderOverflowFollowup(result,snapshot){
+ const panel=$('#dynamic-next-steps'),list=$('#dynamic-relocate-list');
+ const ids=new Set(result.preview.unresolved.filter(i=>i.code==='NO_ROOM_TODAY').map(i=>i.scheduleItemId));
+ panel.hidden=result.preview.canApply||!ids.size;
+ list.replaceChildren();
+ if(panel.hidden)return;
+ for(const id of ids){
+  const s=snapshot.sessions.find(v=>v.id===id);
+  if(!s)continue;
+  const li=row('li',`${s.requestNames?.join('、')||'拍摄场次'} · 原计划 ${local(s.plannedStart)}`);
+  if(!canReschedule(s)){li.append(row('small','当前不可改期，请核对现场或锁定状态。'));list.append(li);continue;}
+  const b=row('button','去核对改期');b.type='button';
+  b.addEventListener('click',()=>{
+   if(busy||pending||dayPreview!==result||state!==snapshot||dailySnapshot!==snapshot||!canReschedule(state.sessions.find(v=>v.id===id))){
+    say('场次或当天预览已变化，请重新预览核对。');return;
+   }
+   const card=[...$('#sessions').children].find(v=>v.dataset.scheduleItemId===id);
+   if(!card){say('找不到原场次，请刷新核对。');return;}
+   card.scrollIntoView?.({block:'start'});card.querySelector?.('button')?.focus();
+  });
+  li.append(b);list.append(li);
+ }
+}
 function loadDynamic(){
  dayPreview=null;$('#dynamic-preview').hidden=true;
  const s=state?.sessions.find(s=>s.id===$('#dynamic-item').value);
@@ -252,6 +468,7 @@ $('#dynamic-form').addEventListener('submit',e=>{e.preventDefault();work(async()
  $('#dynamic-changes').replaceChildren();if(p.forecast)$('#dynamic-changes').append(row('li',`Owner预计结束 ${local(p.forecast.estimatedEnd)}；不是实际完成记录。本场预计缓冲 ${p.forecast.bufferAfterMinutes} 分钟。`));
  for(const c of p.changes)$('#dynamic-changes').append(row('li',`${c.before.scheduleItemId}：${local(c.before.plannedStart)}–${local(c.before.plannedEnd)} → ${local(c.after.plannedStart)}–${local(c.after.plannedEnd)}；缓冲 ${c.after.bufferAfterMinutes} 分钟`));
  for(const issue of [...p.warnings,...p.unresolved])$('#dynamic-changes').append(row('li',`${issue.scheduleItemId||''} ${dynamicReason(issue.code)}`));
+ renderOverflowFollowup(result,state);
  $('#dynamic-confirm').dataset.locked=p.canApply?'':'yes';$('#dynamic-preview').hidden=false;
  });});
 const dynamicReason=code=>({PREDECESSOR_ORDER_CONFLICT:'不能越过原先前序场次，必须保持顺序。',FORECAST_OUTSIDE_DEFAULT_WINDOW:'现场估计越出默认工作窗口：请确认现场处理；不会据此批准加班。',ANCHOR_OUTSIDE_WORK_WINDOW:'本场无法完整落在工作时段内（含缓冲）。',NO_ROOM_TODAY:'当天无法容纳，未自动跨天或取消。',FIXED_SUCCESSOR_CONFLICT:'与已开始、锁定或其他不可移动后续安排冲突。',ANCHOR_FIXED_CONFLICT:'与固定占用冲突。',OTHER_RUN_END_UNKNOWN:'其他正在执行场次的结束时间未知。',UNKNOWN_OCCUPANCY:'占用信息不完整，不能确认。'}[code]||code);
@@ -273,26 +490,105 @@ async function uploadReferences(){
 }
 
 const orderFields={sku:'sku',name:'name',requestedBy:'requested',desiredDate:'date',aspectRatio:'ratio',sampleStatus:'sample',priority:'priority',lightingPreset:'light',reflectivity:'reflectivity',coreBriefSummary:'brief',note:'note'};
-function beginOrderEdit(r){editingOrder=r.id;resetOrderDraft();$('#order-references').disabled=true;const v=r.submission;for(const [key,id]of Object.entries(orderFields))$('#order-'+id).value=v[key]??'';$('#order-category').value=v.kind;$('#order-subtype').value=v.shootingSubtype;$('#order-count').value=v.deliverables.count;$('#order-edit-state').textContent='维护：'+r.name;syncOrderCategory();}
+let orderTask=null,orderDraftDirty=false;
+const orderDurationForm=id=>[...$('#requests').children].find(form=>form.dataset.requestId===id);
+function showOrderTask(mode,id=null,moveFocus=true){
+ orderTask=mode?{mode,id,expanded:true}:null;
+ syncOrderTask();
+ if(moveFocus)$('#order-worktitle').focus?.();
+}
+function expandOrderTask(expanded){
+ if(!orderTask)return;
+ orderTask.expanded=expanded;syncOrderTask();
+ if(expanded)$('#order-worktitle').focus?.();else $('#order-resume').focus?.();
+}
+function syncOrderTask(){
+ const {mode,id,expanded}=orderTask||{};
+ const order=state?.orderFacts?.find(r=>r.id===id);
+ const panel=$('#order-panel');panel.dataset.orderTask=expanded?'open':'';
+ $('#order-back').hidden=!expanded;$('#order-resume').hidden=!mode||expanded;
+ $('#order-resume').textContent='返回'+(order?.name?'「'+order.name+'」':'当前订单');
+ $('#order-worktitle').textContent=mode==='new'?'登记订单':order?.name||'订单处理';
+ $('#order-editor').hidden=!['edit','sample','new'].includes(mode);
+ $('#duration-editor').hidden=mode!=='duration';
+ for(const form of $('#requests').children)form.hidden=mode!=='duration'||form.dataset.requestId!==id;
+ $('#order-workhint').textContent=mode==='duration'?'仅修改这单的预计拍摄时间。':mode==='sample'?'核实这单的样品后明确保存。':mode==='edit'?'修改这一单，不影响其他订单。':mode==='new'?'填写拍摄需求和样品状态。':mode==='result'?'已保存。接下来按这单当前状态处理。':'从队列选一单处理，或登记新订单。';
+ const next=$('#order-next-action');next.replaceChildren();
+ if(mode==='result'&&order){
+  const status=orderStage(order);
+  const item=orderStages[status];
+  next.append(row('p','当前阶段：'+item[0]));
+  if(item[1]&&order.editable&&order.shootingSubtype!=='细节')next.append(dailyEntry(item[2],item[1],'request',id,state));
+ }
+}
+const orderStages={sample:['样品待核实','sample','核对样品'],duration:['时长待填','duration','填写时长'],ready:['可安排','proposal','查看排程提案'],check:['待核对','editOrder','核对订单'],scheduled:['已排'],history:['已结束或取消']};
+const orderMissing=id=>state.dailyOperations?.attentionQueue.some(i=>i.code==='DURATION_MISSING'&&i.entityId===id);
+function orderStage(r){
+ if(r.lifecycle!=='open')return 'history';
+ if(state.sessions.some(s=>s.status==='confirmed'&&s.requestIds.includes(r.id)))return 'scheduled';
+ if(r.submission.sampleStatus!=='arrivedVerified')return 'sample';
+ if(orderMissing(r.id))return 'duration';
+ return state.dailyOperations?.readyUnscheduledOrders.some(x=>x.id===r.id)?'ready':'check';
+}
+function beginOrderEdit(r){$('#order-editor').open=true;editingOrder=r.id;resetOrderDraft();$('#order-references').disabled=true;const v=r.submission;for(const [key,id]of Object.entries(orderFields))$('#order-'+id).value=v[key]??'';$('#order-category').value=v.kind;$('#order-subtype').value=v.shootingSubtype;$('#order-count').value=v.deliverables.count;$('#order-edit-state').textContent='维护：'+r.name;syncOrderCategory();}
 function renderOrderPanel(){
- $('#order-panel').hidden=state.protocolVersion!==3||state.principal.role!=='administrator';
+ const panel=$('#order-panel'),queue=$('#order-list');
+ panel.hidden=state.protocolVersion!==3||state.principal.role!=='administrator';
  const facts=state.orderFacts||[],filter=$('#order-filter').value||'all';
- const names=['产品3D主图','细节图','功能图','模特','场景','细节'];
- $('#order-counts').textContent=`全部 ${facts.length}；静物 ${facts.filter(r=>r.kind==='静物').length}；`+names.map(n=>`${n==='细节'?'历史细节（未细分）':n} ${facts.filter(r=>r.shootingSubtype===n).length}`).join('；');
- $('#order-list').replaceChildren();
- for(const r of facts.filter(r=>filter==='all'||(filter==='静物'?r.kind==='静物':r.shootingSubtype===filter))){const line=row('p',`${r.name} · ${r.kind==='静物'?'静物 / ':''}${r.shootingSubtype==='细节'?'历史细节（未细分）':r.shootingSubtype} · ${r.lifecycle}`);if(r.editable&&r.shootingSubtype!=='细节'){const b=row('button','维护未排订单');b.type='button';b.addEventListener('click',()=>beginOrderEdit(r));line.append(b);}line.append(referenceGallery(r.references,()=>token));$('#order-list').append(line);}
+ const stage=$('#order-stage').value||'all';
+ const visible=facts.filter(r=>(stage==='all'||orderStage(r)===stage)&&(filter==='all'||(filter==='静物'?r.kind==='静物':r.shootingSubtype===filter)));
+ $('#order-counts').textContent=`显示 ${visible.length} / ${facts.length} 单`;
+ queue.replaceChildren();
+ if(!visible.length)queue.append(row('p','没有符合当前筛选的订单，可调整筛选或登记订单。'));
+ for(const [key,[label,action,buttonLabel]] of Object.entries(orderStages)){
+  const rows=visible.filter(r=>orderStage(r)===key);if(!rows.length)continue;
+  const lane=row('div','');lane.className='order-lane';lane.dataset.orderStage=key;
+  lane.append(row('h3',label+' · '+rows.length));
+  for(const r of rows){
+   const line=row('div','');line.className='order-row';line.dataset.orderId=r.id;
+   const subtype=r.shootingSubtype==='细节'?'历史细节（未细分）':r.shootingSubtype;
+   line.append(row('strong',r.name),row('small',subtype+' · 期望 '+(r.submission.desiredDate||'未填')));
+   if(action&&r.editable&&r.shootingSubtype!=='细节')line.append(dailyEntry(buttonLabel,action,'request',r.id,state));
+   if(key==='sample'&&orderMissing(r.id)){
+    line.append(row('small','还要填写拍摄时长。'),dailyEntry('填写时长','duration','request',r.id,state));
+   }
+   if(r.editable&&r.shootingSubtype!=='细节'&&key!=='duration'&&!(key==='sample'&&orderMissing(r.id))&&orderDurationForm(r.id))line.append(dailyEntry('时长维护','duration','request',r.id,state));
+   if(key==='scheduled'){
+    const bindings=state.sessions.filter(s=>s.status==='confirmed'&&s.requestIds.includes(r.id));
+    if(bindings.some(canReschedule))line.append(dailyEntry('改期','reschedule','request',r.id,state,{scheduleItemIds:bindings.map(s=>s.id)}));
+   }
+   if(r.references?.length){const refs=row('details','');refs.append(row('summary','参考图 · '+r.references.length),referenceGallery(r.references,()=>token));line.append(refs);}
+   lane.append(line);
+  }
+  queue.append(lane);
+ }
+ syncOrderTask();
  renderSessionChoice('actual-item',state.sessions.filter(s=>s.status==='confirmed'),s=>`${s.requestNames?.join('、')||s.id} · ${local(s.plannedStart)} · ${s.runs?.[0]?.status||'未开始'}`);
 }
 function syncOrderCategory(){$('#order-subtype-label').hidden=$('#order-category').value!=='静物';}
 $('#order-category').addEventListener('change',syncOrderCategory);
 $('#order-filter').addEventListener('change',renderOrderPanel);
-$('#order-new').addEventListener('click',()=>{editingOrder=null;resetOrderDraft();$('#order-references').disabled=false;$('#order-edit-state').textContent='新建订单';});
+$('#order-stage').addEventListener('change',renderOrderPanel);
+$('#order-create').addEventListener('click',()=>{
+ if(busy||pending)return;
+ if(pageDraftDirty||orderDraftDirty||editingOrder||referenceFiles.length){say('请先保存或放弃当前编辑，再登记订单。');return;}
+ resetOrderForm();$('#order-editor').open=true;showOrderTask('new');
+});
+$('#order-back').addEventListener('click',()=>expandOrderTask(false));
+$('#order-resume').addEventListener('click',()=>expandOrderTask(true));
+$('#order-new').addEventListener('click',()=>{if(busy||pending)return;resetOrderForm();orderDraftDirty=false;showOrderTask(null,null,false);$('#order-create').focus?.();});
+for(const selector of ['#order-form','#requests'])for(const event of ['input','change'])$(selector).addEventListener(event,()=>{orderDraftDirty=true;});
 $('#order-form').addEventListener('submit',e=>{e.preventDefault();work(async()=>{
  const category=$('#order-category').value;const submission={schemaVersion:3,operationId:editingOrder?newId('ORDER'):draftOperationId,productionType:'平面',kind:category,shootingSubtype:category==='静物'?$('#order-subtype').value:category,deliverables:{type:'flat',count:Number($('#order-count').value)},uploadIds:[]};
  for(const [key,id]of Object.entries(orderFields))submission[key]=$('#order-'+id).value;
  if(!editingOrder)submission.uploadIds=await uploadReferences();
  const command={submission,expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,...(editingOrder?{requestId:editingOrder}:{})};
- await mutation(editingOrder?'/api/v3/business/requests/edit':'/api/v3/business/requests',command);resetOrderForm();await refresh();say('订单已保存，请明确逐单时长后预览首次排期。');
+ const saved=await mutation(editingOrder?'/api/v3/business/requests/edit':'/api/v3/business/requests',command);
+ const requestId=editingOrder||saved.requestId;resetOrderForm();orderDraftDirty=false;orderTask={mode:'result',id:requestId,expanded:true};await refresh();$('#order-worktitle').focus?.();
+ const ready=state.dailyOperations?.readyUnscheduledOrders.some(r=>r.id===requestId);
+ const issues=state.dailyOperations?.attentionQueue.filter(i=>i.entityId===requestId).map(i=>i.code)||[];
+ const next=issues.includes('SAMPLE_NOT_READY')?'样品待核实':issues.includes('DURATION_MISSING')?'时长待填':ready?'可安排':'待核对';
+ say(`「${submission.name}」已保存。下一步：${next}。`);
 });});
 async function actualEvent(eventType){const s=state.sessions.find(s=>s.id===$('#actual-item').value);if(!s)throw new Error('请选择已确认场次。');const run=s.runs?.[0];await mutation('/api/v3/business/run-events',{eventId:newId('ACTUAL'),runId:run?.id||newId('RUN'),scheduleItemId:s.id,eventType,expectedRunRevision:run?.runRevision??0});await refresh();say(eventType==='start'?'已按当前时间记录实际开拍。':'已按当前时间记录实际完成。');}
 $('#actual-start').addEventListener('click',()=>work(()=>actualEvent('start')));
@@ -308,7 +604,7 @@ async function refreshScheduleAutomatically(){
  try{const next=await api('/api/v3/business/state',undefined,controller.signal);
   if(token!==identityToken||state!==original||busy||pending)return;
   const keys=['scheduleRevision','projectionRevision'],displayed=automaticDisplayed||state.revisions;
-  const draft=pageDraftDirty||editingOrder||editing||dayPreview||preview||proposal||published||referenceFiles.length;
+  const draft=pageDraftDirty||orderDraftDirty||editingOrder||editing||dayPreview||preview||proposal||published||referenceFiles.length;
   if(keys.some(k=>next.revisions?.[k]<displayed?.[k]))return;
   if(keys.every(k=>next.revisions?.[k]===displayed?.[k])){
    const sameBase=keys.every(k=>next.revisions?.[k]===state.revisions?.[k])&&next.businessToday===state.businessToday;
@@ -323,23 +619,64 @@ async function refreshScheduleAutomatically(){
  }catch{if(token===identityToken&&state===original&&!busy&&!pending)$('#auto-sync-state').textContent='暂未更新，当前显示为最近读取的安排。';}
  finally{window.clearTimeout(deadline);if(automaticController===controller)automaticController=null;automaticRead=false;}
 }
+function trackPageDraft({target}){
+ // Queue filters do not edit business state. Order drafts have their own guard.
+ if(target===$('#order-filter')||target===$('#order-stage')||target.closest?.('#order-form, #requests'))return;
+ if(target.closest?.('#workspace'))pageDraftDirty=true;
+}
 if(typeof window!=='undefined'){
  const start=()=>{if(automaticTimer===null)automaticTimer=window.setInterval(()=>{void refreshScheduleAutomatically();},5000);};
- document.addEventListener('input',e=>{if(e.target.closest?.('#workspace'))pageDraftDirty=true;});
- document.addEventListener('change',e=>{if(e.target.closest?.('#workspace'))pageDraftDirty=true;});
+ document.addEventListener('input',trackPageDraft);
+ document.addEventListener('change',trackPageDraft);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshScheduleAutomatically();});
  window.addEventListener('focus',()=>{void refreshScheduleAutomatically();});
  window.addEventListener('pagehide',()=>{window.clearInterval(automaticTimer);automaticTimer=null;automaticController?.abort();});
  window.addEventListener('pageshow',start);start();
 }
 
-function showView(field){
- $('#management-view').hidden=field;$('#owner-field').hidden=!field;
- if(browserSession.enabled){window.dispatchEvent(new CustomEvent('jso-field-view',{detail:{active:field}}));location.hash=field?'field':'manage';}
+const WORKBENCH={
+ today:['今日','现在在拍什么，接下来做什么。','view-manage'],
+ orders:['订单','登记需求、核对样品、填写拍摄时长。','view-orders'],
+ schedule:['排程','查看已排场次，预览提案和改期。','view-schedule'],
+ field:['本人现场','只记录现场动作和核对执行事实。','view-field'],
+ settings:['工作室设置','维护工作日历、默认时长和缓冲。','view-settings']
+};
+let workbenchView=null,fieldWasActive=false;
+function workbenchLocation(){
+ const loc=globalThis.location,match=/^\/manage\/([a-z]+)\/?$/.exec(loc?.pathname||'');
+ return match&&Object.hasOwn(WORKBENCH,match[1])?match[1]:loc?.hash==='#field'?'field':'today';
 }
-$('#view-manage').addEventListener('click',()=>showView(false));
-$('#view-field').addEventListener('click',()=>{if(pending||busy){say('请先核对当前管理操作。');return;}showView(true);});
-if(typeof window!=='undefined')window.addEventListener('jso-session-changed',()=>{
- if(browserSession.enabled&&!browserSession.authenticated){clearReferenceImages();state=null;clearDailyView();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);}
+function goWorkbench(view,{historyMode='push',focusHeading=false,scheduleItemId}={}){
+ if(!Object.hasOwn(WORKBENCH,view))view='today';
+ const liveField=Boolean(state&&view==='field'&&browserSession.enabled);
+ $('#management-view').hidden=liveField;$('#owner-field').hidden=!liveField;
+ for(const name of ['today','orders','schedule','settings'])$('#workbench-'+name).hidden=view!==name;
+ $('#workbench-legacy-field').hidden=view!=='field'||liveField||state?.principal.role!=='administrator';
+ const [title,description]=WORKBENCH[view];
+ $('#workbench-title').textContent=title;$('#workbench-description').textContent=description;
+ for(const [name,[,,id]] of Object.entries(WORKBENCH)){
+  const link=$('#'+id);link.setAttribute?.('aria-current',view===name?'page':'false');
+ }
+ if(typeof window!=='undefined'&&typeof window.dispatchEvent==='function'&&(liveField!==fieldWasActive||liveField&&scheduleItemId)){
+  window.dispatchEvent(new CustomEvent('jso-field-view',{detail:{active:liveField,...(liveField&&scheduleItemId?{scheduleItemId}:{})}}));
+ }
+ fieldWasActive=liveField;workbenchView=view;
+ if(typeof window!=='undefined'&&typeof document.title==='string')document.title=title+' · Jenn 摄影棚';
+ const loc=globalThis.location,api=globalThis.history,path='/manage/'+view;
+ if(state&&api&&loc&&loc.pathname!==path&&historyMode!=='none')api[historyMode==='replace'?'replaceState':'pushState'](null,'',path);
+ if(focusHeading){$('#workbench-title').focus();window?.scrollTo?.({top:0});}
+}
+function showView(field,scheduleItemId){goWorkbench(field?'field':'today',{scheduleItemId});}
+for(const [view,[,,id]] of Object.entries(WORKBENCH))$('#'+id).addEventListener('click',event=>{
+ if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||event.button>0)return;
+ event.preventDefault();
+ if(view==='field'&&(pending||busy)){say('请先核对当前管理操作。');return;}
+ goWorkbench(view,{focusHeading:typeof window!=='undefined'});
 });
-if(typeof window!=='undefined')(async()=>{try{await browserSession.init();if(browserSession.enabled){$('#login-policy').textContent='凭据仅用于换取安全会话，不保存在浏览器存储中。会话过期或服务重启后需重新登录；本人现场原记录保留。';await import('./kiosk-online-v3.js?v=jso-session-field-20261018-r1');if(browserSession.authenticated){await refresh();$('#view-switch').hidden=false;showView(location.hash==='#field');}}}catch{say('会话暂未恢复，请联网后重新登录；未确认记录仍保留。');}})();
+if(typeof window!=='undefined'){
+ window.addEventListener('popstate',()=>goWorkbench(workbenchLocation(),{historyMode:'none',focusHeading:true}));
+ window.addEventListener('jso-session-changed',()=>{
+  if(browserSession.enabled&&!browserSession.authenticated){clearReferenceImages();state=null;clearDailyView();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;goWorkbench(workbenchLocation(),{historyMode:'none'});}
+ });
+ (async()=>{try{await browserSession.init();if(browserSession.enabled){$('#login-policy').textContent='凭据仅用于换取安全会话，不保存在浏览器存储中。会话过期或服务重启后需重新登录；本人现场原记录保留。';await import('./kiosk-online-v3.js?v=studio-workbench-ux-r5b');if(browserSession.authenticated)await refresh();}}catch{say('会话暂未恢复，请联网后重新登录；未确认记录仍保留。');}})();
+}

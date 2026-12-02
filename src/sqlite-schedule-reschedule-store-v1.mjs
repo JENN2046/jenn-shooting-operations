@@ -51,6 +51,10 @@ export function createSqliteScheduleRescheduleStoreV1({ db, now, refreshProjecti
   }
   return Object.freeze({ readOperation,
     preview(input, principal) { return this.reschedule(input, principal, { previewOnly: true }); },
+    previewManagement(input, principal) {
+      if (!allowed(principal, input?.resourceId)) return denied('RESOURCE_FORBIDDEN');
+      return this.preview(input, principal);
+    },
     reschedule(input, principal, { executionGuard = () => true, previewOnly = false } = {}) {
       if (typeof executionGuard !== 'function') return denied('INVALID_EXECUTION_GUARD');
       const normalized = normalizeScheduleRescheduleCommandV1(input);

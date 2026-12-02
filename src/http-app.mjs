@@ -20,6 +20,7 @@ const STATIC = new Map([
   ['/', 'board.html'],
   ['/board', 'board.html'],
   ['/manage', 'manage.html'],
+  ...['today', 'orders', 'schedule', 'field', 'settings'].map(page => ['/manage/' + page, 'manage.html']),
   ['/references.js', 'references.js'],
   ['/board-model.js', 'board-model.js'],
   ['/manage.js', 'manage.js'],

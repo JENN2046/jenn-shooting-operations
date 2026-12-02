@@ -269,6 +269,10 @@ export function createBusinessSchedulingApplication({ db, writeAdmissionControl,
       const schema = requireBusinessSchema(); if (schema) return schema;
       return reschedules.preview(command, principal);
     },
+    previewManagementReschedule({command,principal}) {
+      const schema=requireBusinessSchema();if(schema)return schema;
+      return reschedules.previewManagement(command,principal);
+    },
     reschedule({ command, principal, executionGuard }) {
       const schema = requireBusinessSchema(); if (schema) return schema;
       return reschedules.reschedule(command, principal, { executionGuard });
