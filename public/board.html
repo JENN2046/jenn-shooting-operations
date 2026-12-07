@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
+  <link rel="stylesheet" href="/board-ask-preview.css?v=16-carousel">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
   <header class="topbar">
-    <a class="brand" href="/board"><strong>Jenn 拍摄排班</strong><span>拍摄工作台</span></a>
+    <a class="brand" href="/board"><strong>拍摄排班</strong><span>拍摄工作台</span></a>
     <nav aria-label="主导航"><a href="/board" aria-current="page">排班</a><a href="/manage">工作安排</a><a id="create-order-link" class="nav-submit" href="/submit">＋ 提需求</a></nav>
   </header>
   <main id="main" class="shell board-shell">
@@ -34,12 +35,36 @@
           <section id="day-agenda" class="day-agenda" aria-label="当日场次"></section>
           <div class="calendar-footnote"><span id="period-summary"></span><span class="legend"><i class="legend-print"></i>平面<i class="legend-video"></i>视频</span></div>
         </div>
+        <div class="board-rail">
+  <aside id="ask-jso" hidden aria-labelledby="ask-jso-title" aria-describedby="ask-jso-demo">
+    <div class="ask-panel">
+      <div class="ask-heading">
+        <div><h2 id="ask-jso-title">问 JSO</h2></div>
+      </div>
+      <p id="ask-jso-demo" class="ask-demo">演示数据 · 未接 VCP Integrated</p>
+      <div class="ask-switch" role="group" aria-label="切换样板身份">
+        <button type="button" data-ask-role="customer" aria-pressed="true">客户视角</button>
+        <button type="button" data-ask-role="collaborator" aria-pressed="false">协作同事</button>
+      </div>
+      <div class="ask-scope"><span>可查看</span><strong id="ask-jso-scope"></strong></div>
+      <div id="ask-jso-log" class="ask-log" role="log" tabindex="0" aria-label="对话">
+        <div id="ask-jso-prompts" class="ask-prompts" role="group" aria-label="试问一句"></div>
+      </div>
+      <form id="ask-jso-form" class="ask-form">
+        <label for="ask-jso-input" class="ask-sr">输入问题</label>
+        <textarea id="ask-jso-input" rows="2" maxlength="240" autocomplete="off" placeholder="输入你的问题…" required></textarea>
+        <button type="submit">发送</button>
+      </form>
+    </div>
+  </aside>
         <aside class="pending-panel" aria-labelledby="pending-title"><div class="section-title"><h2 id="pending-title">待排任务</h2><span id="pending-count" class="count-badge">0</span></div><div id="pending" class="task-grid"></div></aside>
+        </div>
       </div>
       <p id="revision" class="revision"></p>
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=public-board-20261018-r1"></script>
+  <script type="module" src="/board-ask-preview.js?v=16"></script>
+  <script type="module" src="/board.js?v=warm-preview-r16"></script>
 </body>
 </html>
