@@ -1,23 +1,21 @@
-/* Interaction preview only. No model, network requests, persistent history or write capability. */
-if (location.origin === 'http://127.0.0.1:42828') {
+/* Isolated Board using Core Work. Sticker sources are scoped to the original reply. */
+if (['http://127.0.0.1:42828','http://127.0.0.1:42829'].includes(location.origin)) {
  const $=id=>document.getElementById(id);
  const panel=$('ask-jso'),log=$('ask-jso-log'),input=$('ask-jso-input'),prompts=$('ask-jso-prompts');
+ let mode='core-fixture';
+ fetch('/api/demo/ask-mode').then(r=>r.ok?r.json():null).then(value=>{
+  if(value?.mode==='isolated-kaka'){mode=value.mode;$('ask-jso-demo').textContent='样例数据 · 隔离 Kaka · 排期只读';paint()}
+ }).catch(()=>{});
  const views={
   customer:{
    scope:'示例订单 · 骑行小帽',
    welcome:'你好！在这里可以查你这单的拍摄时间、进度和准备事项。',
    prompts:['我这单什么时候拍？','进行到哪了？','要准备什么？'],
-   reply(kind){
-    return ({time:'示例订单「骑行小帽」已排在 10 月 12 日 09:00–09:30（北京时间）。',status:'示例订单「骑行小帽」已确认排期，目前受阻，正等样品确认。',prep:'请确认帽檐走线、侧标与布纹的要求。若有更新的拍摄参考，可以在拍摄前发给 Jenn。'})[kind];
-   },
   },
   collaborator:{
    scope:'示例排期 · 今日班次与交接',
    welcome:'你好！在这里可以查你负责范围内的排期和交接事项。',
    prompts:['今天还有几场？','下一场什么时候？','今天有什么交接？'],
-   reply(kind){
-    return ({time:'示例排期的下一场是 09:50–10:20（北京时间）。',status:'示例排期还有 2 场：09:00–09:30、09:50–10:20。首场受阻，第二场待开始。',prep:'示例交接：首场确认样品与参考图，拍完后把选片备注交给修图同事。'})[kind];
-   },
   },
  };
  const history={customer:[],collaborator:[]};
@@ -28,38 +26,66 @@ if (location.origin === 'http://127.0.0.1:42828') {
   if(text!==undefined)node.textContent=text;
   return node;
  }
- function bubble(who,text){
+ function bubble(who,text,parts,binding){
   const node=element('article','ask-bubble');
   node.dataset.who=who;
-  node.append(element('small','',who==='you'?'你':'样板回复'),element('p','',text));
+  node.append(element('small','',who==='you'?'你':who==='status'?'状态':mode==='isolated-kaka'?'Kaka':'Core 联调夹具'));
+  const body=element('p','ask-reply');
+  if(who==='assistant'&&Array.isArray(parts)&&binding){
+   for(const part of parts){
+    if(typeof part.text==='string'){body.append(document.createTextNode(part.text));continue}
+    const unavailable=()=>element('span','ask-sticker-unavailable','表情包暂不可用');
+    if(!Number.isInteger(part.sticker)){body.append(unavailable());continue}
+    const img=element('img','ask-sticker');
+    img.alt='Kaka 的表情包';
+    img.decoding='async';
+    img.addEventListener('error',()=>img.replaceWith(unavailable()),{once:true});
+    img.src='/api/demo/ask/sticker?'+new URLSearchParams({...binding,index:String(part.sticker)});
+    body.append(img);
+   }
+  }else body.textContent=text;
+  node.append(body);
   return node;
  }
- function answer(text){
-  if(/改期|取消|更改|改到|调整|帮我改/.test(text))return '这里仅查询，不能改期或取消。需要变更请联系 Jenn。';
-  if(/他人|别人|其他客户|全部客户|所有订单|联系方式|电话|内部|密码|token/i.test(text))return '这个视角不提供他人订单、联系方式或内部资料。';
-  const kind=/交接|准备|要带|样品|参考/.test(text)?'prep'
-    :/几场|进度|状态|做到哪|进行到哪|还有|拍完/.test(text)?'status'
-    :/什么时候|几点|哪天|下一场|排期|时间/.test(text)?'time':null;
-  return (kind&&views[role].reply(kind))||'这版是交互样板。可以先试上面三种问题；正式接入后由 JSO Agent 回复。';
- }
- function send(raw){
-  const text=raw.trim().slice(0,240);
-  if(!text)return;
-  const response=answer(text);
-  history[role].push(['you',text],['assistant',response]);
-  log.append(bubble('you',text),bubble('assistant',response));
+ const busy={customer:false,collaborator:false};
+ async function send(raw){
+  const target=role,text=raw.trim().slice(0,240);
+  if(!text||busy[target])return;
+  busy[target]=true;
+  const requestId=crypto.randomUUID();
+  const h=history[target];
+  const record=['status','正在等待 Core 回执…',null,{role:target,requestId}];
+  h.push(['you',text],record);
   input.value='';
-  log.scrollTop=log.scrollHeight;
+  paint();
+  try {
+   const result=await fetch('/api/demo/ask',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({role:target,requestId,text}),signal:AbortSignal.timeout(5000)}).catch(()=>null);
+   if(result&&!result.ok)throw Error('rejected');
+   for(let i=0;i<70;i++){
+    const status=await fetch('/api/demo/ask?'+new URLSearchParams({role:target,requestId}),{signal:AbortSignal.timeout(3500)});
+    if(status.ok){
+     const value=await status.json();
+     if(value.state==='completed'&&typeof value.text==='string'){
+      record[0]='assistant';record[1]=value.text;record[2]=value.parts;return;
+     }
+     if(['failed','cancelled','review_required','waiting_approval'].includes(value.state))throw Error('not completed');
+    }
+    await new Promise(r=>setTimeout(r,400));
+   }
+   record[1]='未能确认原请求的回复，已停止查询，没有重发。';
+  }catch{record[1]='没有拿到回复，未自动重发。'}
+  finally{busy[target]=false;if(role===target)paint()}
  }
  function paint(){
   const view=views[role];
   $('ask-jso-scope').textContent=view.scope;
   panel.querySelectorAll('[data-ask-role]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.askRole===role)));
-  log.replaceChildren(bubble('assistant',view.welcome),prompts,...history[role].map(([who,text])=>bubble(who,text)));
+  log.replaceChildren(bubble('status',view.welcome),prompts,...history[role].map(record=>bubble(...record)));
   prompts.replaceChildren(...view.prompts.map(label=>{
    const b=element('button','',label);b.type='button';b.addEventListener('click',()=>send(label));return b;
   }));
-  input.value='';
+  $('ask-jso-form').querySelector('[type=submit]').disabled=busy[role];
   log.scrollTop=log.scrollHeight;
  }
  panel.querySelectorAll('[data-ask-role]').forEach(b=>b.addEventListener('click',()=>{

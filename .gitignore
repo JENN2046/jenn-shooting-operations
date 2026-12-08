@@ -5,3 +5,12 @@ node_modules/
 data/
 coverage/
 dist/
+
+# JSO Kaka isolated preview runtime; never publish this state or credentials.
+/core-src/
+/native-harness.cjs
+/private/
+/home/
+/run-*/
+/board-1920.png
+/board-394.png

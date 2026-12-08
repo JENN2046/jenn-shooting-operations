@@ -976,3 +976,7 @@ body[data-ask-preview=on] .session-card.session-ticket:is(.state-live,.state-blo
   inline-size:11px;block-size:11px;
  }
 }
+
+.ask-reply{white-space:pre-wrap}
+.ask-sticker{display:block;width:auto;height:auto;max-width:min(148px,100%);max-height:136px;object-fit:contain;margin:5px 0;border-radius:8px}
+.ask-sticker-unavailable{color:#666c67;font-size:12px}

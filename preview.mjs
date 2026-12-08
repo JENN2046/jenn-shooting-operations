@@ -1,4 +1,63 @@
 import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import bridgeFactory from './kaka-core.cjs';
+const port=Number(process.env.JSO_KAKA_PORT||42828);
+if(![42828,42829].includes(port))throw Error('INVALID_ISOLATED_PORT');
+const origin='http://127.0.0.1:'+port;
+const data=await mkdtemp(fileURLToPath(new URL('./run-',import.meta.url)));
+const bridge=await bridgeFactory.createBridge(data,process.env.JSO_KAKA_TRIAL_CONFIG);
+const sessions=new Map();
+let remainingLiveTurns=12;
+const roles=new Set(['customer','collaborator']);
+function json(res,status,value){
+ res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}).end(JSON.stringify(value));
+}
+async function readBody(req){
+ if(req.headers['content-type']!=='application/json')throw Error('bad content');
+ const chunks=[]; let size=0;
+ for await (const chunk of req){size+=chunk.length;if(size>4096)throw Error('too large');chunks.push(chunk)}
+ return JSON.parse(Buffer.concat(chunks));
+}
+async function conversation(req,res,url){
+ const sid=/(?:^|;\s*)jso_kaka_preview=([a-f0-9-]{36})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+ const session=sessions.get(sid);
+ if(!session)return json(res,401,{code:'OPEN_PREVIEW_FIRST'});
+ if(req.method==='POST'&&url.pathname==='/api/demo/ask'){
+  if(req.headers.origin!==origin)return json(res,403,{code:'ORIGIN_REJECTED'});
+  let b;try{b=await readBody(req)}catch{return json(res,400,{code:'INVALID_MESSAGE'})}
+  if(!b||!roles.has(b.role)||Object.keys(b).sort().join(',')!=='requestId,role,text'||
+     typeof b.requestId!=='string'||!(/^[a-f0-9-]{36}$/.test(b.requestId))||
+     typeof b.text!=='string'||!b.text.trim()||b.text.length>240)
+   return json(res,400,{code:'INVALID_MESSAGE'});
+  const k=b.role+':'+b.requestId;
+  if(session.has(k)){
+   if(session.get(k)!==b.text)return json(res,409,{code:'REQUEST_CONFLICT'});
+   return json(res,202,bridge.read(sid,b.role,b.requestId)||{state:'unknown'});
+  }
+  if(session.size>=20)return json(res,429,{code:'DEMO_LIMIT'});
+  if(bridge.mode==='isolated-kaka' && remainingLiveTurns<=0)return json(res,429,{code:'TRIAL_LIMIT'});
+  if(bridge.mode==='isolated-kaka')remainingLiveTurns--;
+  session.set(k,b.text);
+  try{await bridge.send(sid,b.role,b.requestId,b.text)}
+  catch{return json(res,202,{state:'unknown'})}
+  return json(res,202,bridge.read(sid,b.role,b.requestId)||{state:'unknown'});
+ }
+ if(req.method!=='GET')return json(res,405,{code:'METHOD_NOT_ALLOWED'});
+ const role=url.searchParams.get('role'),id=url.searchParams.get('requestId');
+ if(!roles.has(role)||!session.has(role+':'+id))return json(res,404,{code:'NOT_FOUND'});
+ if(url.pathname==='/api/demo/ask/sticker'){
+  const rawIndex=url.searchParams.get('index');
+  if(!/^\d{1,2}$/.test(rawIndex||''))return json(res,404,{code:'NOT_FOUND'});
+  const asset=bridge.sticker(sid,role,id,Number(rawIndex));
+  if(!asset)return json(res,404,{code:'STICKER_UNAVAILABLE'});
+  return res.writeHead(200,{'content-type':asset.type,'content-length':asset.bytes.length,
+   'cache-control':'private, no-store','x-content-type-options':'nosniff'}).end(asset.bytes);
+ }
+ return json(res,200,bridge.read(sid,role,id)||{state:'unknown'});
+}
+
 import {readFile} from 'node:fs/promises';
 const load=name=>readFile(new URL(name,import.meta.url));
 const profile=await load('./fixtures/board-ref3-preview/profile.json');
@@ -26,7 +85,15 @@ if(references.size!==2)throw Error('Expected exactly two synthetic images');
 const types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',ttf:'font/ttf',png:'image/png',json:'application/json; charset=utf-8'};
 const server=createServer(async(req,res)=>{
  try {
-  if(req.headers.host!=='127.0.0.1:42828'){res.writeHead(403).end();return;}
+  if(req.headers.host!==new URL(origin).host){res.writeHead(403).end();return;}
+  const url=new URL(req.url,origin);
+  if(url.pathname==='/api/demo/ask-mode'&&req.method==='GET')return json(res,200,{mode:bridge.mode});
+  if(['/api/demo/ask','/api/demo/ask/sticker'].includes(url.pathname))return await conversation(req,res,url);
+  if(req.method==='GET'&&['/','/board'].includes(url.pathname)){
+   const sid=randomUUID(); sessions.set(sid,new Map());
+   if(sessions.size>100)sessions.delete(sessions.keys().next().value);
+   res.setHeader('Set-Cookie','jso_kaka_preview='+sid+'; HttpOnly; SameSite=Strict; Path=/api/demo/ask');
+  }
   if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405,{Allow:'GET, HEAD'}).end();return;}
   const path=new URL(req.url,'http://127.0.0.1:42828').pathname;
   let body,type;
@@ -40,5 +107,6 @@ const server=createServer(async(req,res)=>{
   res.end(req.method==='HEAD'?undefined:body);
  }catch{res.writeHead(500).end();}
 });
-server.listen(42828,'127.0.0.1',()=>console.log('JSO R18 read-only synthetic Board ready'));
-setTimeout(()=>server.close(),3*60*60*1000).unref();
+server.listen(port,'127.0.0.1',()=>console.log('JSO Board isolated mode: '+bridge.mode));
+function close(){server.closeAllConnections();server.close(()=>bridge.close().then(()=>process.exit(0)))}
+process.once('SIGINT',close);process.once('SIGTERM',close);
