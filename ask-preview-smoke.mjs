@@ -22,7 +22,7 @@ ws.addEventListener('message',e=>{
  if(m.method==='Network.requestWillBeSent')outbound.push(m.params.request);
 });
 await CDP('Emulation.setDeviceMetricsOverride',{width:394,height:734,deviceScaleFactor:1,mobile:true});
-await CDP('Page.navigate',{url:'http://127.0.0.1:42825/board'});
+await CDP('Page.navigate',{url:'http://127.0.0.1:42827/board'});
 await until(()=>ev("!document.querySelector('#ask-jso').hidden&&!document.querySelector('#board').hidden"));
 assert.equal(await ev("document.querySelector('#ask-jso').tagName"),'ASIDE');
 const comp=await ev(`(() => {
@@ -187,15 +187,17 @@ const click=async selector=>{
  const [x,y]=await center(selector);await move(x,y);
  for(const type of ['mousePressed','mouseReleased'])await CDP('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
 };
+const matte=()=>ev("document.querySelector('.session-float:popover-open .session-cover').style.getPropertyValue('--cover-matte')");
 const initial=await coverState();
+const firstMatte=await matte();assert.match(firstMatte,/^url\("blob:/);
 assert.deepEqual(initial.names,['小帽轮廓示意.png']);assert.equal(initial.count,'1 / 2');
-await shot('JSO-Board-图三轮播-1920x1080.png');
+
 await click('.session-float:popover-open .session-cover-nav.next');
 await until(async()=>{const s=await coverState();return s.ready&&s.count==='2 / 2'});
 const second=await coverState();
-assert.deepEqual(second.names,['帽檐走线示意.png']);
+assert.deepEqual(second.names,['帽檐走线示意.png']);assert.notEqual(await matte(),firstMatte);
 for(const k of ['width','height','bodyScroll','cardScroll'])assert.equal(second[k],initial[k]);
-await shot('JSO-Board-第二张-1920x1080.png');
+await wait(220);await shot('JSO-Board-第二张-1920x1080.png');
 await ev("document.querySelector('.session-float:popover-open .session-hero-zoom').click()");
 await until(()=>ev("document.querySelector('.reference-lightbox[open]')?.getAttribute('aria-label')==='帽檐走线示意.png'"));
 await ev("document.querySelector('.reference-lightbox[open]').close()");
@@ -242,6 +244,11 @@ await ev("document.querySelector('.agenda-session .session-summary').click()");
 await until(()=>ev("document.querySelector('#session-dialog[open] .reference-zoom img')?.naturalWidth>0"));
 assert.equal(await ev("document.querySelector('#session-dialog details').open"),false);
 assert.ok(await ev("document.querySelector('#session-dialog').getBoundingClientRect().right<=innerWidth"));
+const dialogStyle=await ev(`(() => {
+ const dialog=document.querySelector('#session-dialog'),frame=dialog.querySelector('.reference-three'),heading=dialog.querySelector('.dialog-heading'),close=dialog.querySelector('#close-session');
+ return {edge:getComputedStyle(dialog).borderTopWidth,inner:getComputedStyle(frame).borderTopWidth,position:getComputedStyle(heading).position,closeWidth:close.offsetWidth,label:close.getAttribute('aria-label')};
+})()`);
+assert.deepEqual(dialogStyle,{edge:'6px',inner:'0px',position:'absolute',closeWidth:44,label:'关闭拍摄详情'});
 const [mx,my]=await center('#session-dialog .session-cover .reference-zoom');
 const finger=(x,y)=>({x,y});
 await CDP('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[finger(mx+42,my)]});
@@ -249,12 +256,19 @@ await CDP('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[finger(mx,my
 await CDP('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[finger(mx-42,my)]});
 await CDP('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
 await until(()=>ev("document.querySelector('#session-dialog .session-cover-count').innerText==='2 / 2'"));
-await shot('JSO-Board-图三轮播-手机.png');
+await wait(220);await shot('JSO-Board-R17-手机.png');
 await ev("document.querySelector('#session-dialog summary').click()");
 assert.match(await ev("document.querySelector('#session-dialog details').innerText"),/拍摄要求/);
 await ev("document.querySelector('#close-session').click()");
 assert.equal(await ev("document.querySelector('#session-dialog').open"),false);
 console.log('394px mobile opens directly; swipe, details and close verified');
-assert.ok(outbound.every(r=>r.method==='GET'&&(r.url.startsWith('http://127.0.0.1:42825/')||r.url.startsWith('blob:http://127.0.0.1:42825/'))),JSON.stringify(outbound.filter(r=>r.method!=='GET'||!(r.url.startsWith('http://127.0.0.1:42825/')||r.url.startsWith('blob:http://127.0.0.1:42825/')))));
+// A fresh desktop frame shows the preview without the scripted chat dialogue.
+await CDP('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+await CDP('Page.reload',{ignoreCache:true});
+await until(()=>ev("!document.querySelector('#ask-jso').hidden&&!document.querySelector('#board').hidden"));
+await move(2,2);await move(...await center('.week-session .session-summary'));
+await until(()=>ev("document.querySelector('.session-float:popover-open .session-cover').style.getPropertyValue('--cover-matte')"));
+await wait(220);await shot('JSO-Board-R17-桌面.png');
+assert.ok(outbound.every(r=>r.method==='GET'&&(r.url.startsWith('http://127.0.0.1:42827/')||r.url.startsWith('blob:http://127.0.0.1:42827/'))),JSON.stringify(outbound.filter(r=>r.method!=='GET'||!(r.url.startsWith('http://127.0.0.1:42827/')||r.url.startsWith('blob:http://127.0.0.1:42827/')))));
 console.log('Board visible; customer/collaborator replies, separate history, declined writes and cross-scope requests, mobile column, desktop right rail and calendar interaction verified. No outgoing model or write requests.');
 } finally {ws?.close();browser.kill();if(browser.exitCode===null && browser.signalCode===null) await new Promise(r=>{browser.once('exit',r);setTimeout(r,1500).unref()});await rm(dir,{recursive:true,force:true,maxRetries:8,retryDelay:120});}

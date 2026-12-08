@@ -481,3 +481,41 @@ body[data-ask-preview=on] .session-editorial-dialog .reference-three{border-widt
  body[data-ask-preview=on] .reference-three .session-cover-nav{width:44px;height:44px}
 }
 body[data-ask-preview=on] .reference-three .session-editorial-details:not([open])>.session-editorial-info{display:none}
+
+/* A single paper surface on touch; a subtle image-derived matte replaces the blank gutters. */
+body[data-ask-preview=on] .reference-three .session-cover::before{
+ content:'';position:absolute;inset:-14px;z-index:-1;pointer-events:none;
+ background:var(--cover-matte,none) center/cover no-repeat;
+ filter:blur(24px) saturate(.84);opacity:.68;
+}
+body[data-ask-preview=on] .reference-three .session-cover .reference-gallery img{position:relative}
+body[data-ask-preview=on] .reference-three .session-cover-controls{
+ box-shadow:0 -1px 0 #ffffff40
+}
+body[data-ask-preview=on] .reference-three .session-cover-count{
+ min-width:3.2em;text-align:center;color:#534940
+}
+body[data-ask-preview=on] .session-editorial-dialog{
+ position:fixed;padding:0;background:#fdfcfa;border:7px solid #eee6da;border-radius:25px;
+ box-shadow:0 18px 54px #392a2236;
+}
+body[data-ask-preview=on] .session-editorial-dialog .dialog-heading{
+ position:absolute;top:5px;right:5px;margin:0;z-index:3;padding:0;border:0
+}
+body[data-ask-preview=on] .session-editorial-dialog .dialog-heading h2{
+ position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap
+}
+body[data-ask-preview=on] .session-editorial-dialog #close-session{
+ display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;
+ box-shadow:none;background:transparent;color:#4f463d;font-size:0
+}
+body[data-ask-preview=on] .session-editorial-dialog #close-session::before{
+ content:'×';font:22px/1 system-ui
+}
+body[data-ask-preview=on] .session-editorial-dialog #close-session:hover{background:#efe9e0}
+body[data-ask-preview=on] .session-editorial-dialog .reference-three{border:0}
+body[data-ask-preview=on] .session-editorial-dialog .session-hero-mast{padding-top:32px}
+@media(max-width:760px){
+ body[data-ask-preview=on] .session-editorial-dialog{width:min(100% - 24px,520px);border-width:6px}
+ body[data-ask-preview=on] .session-editorial-dialog .session-hero-mast{padding:34px 14px 24px}
+}

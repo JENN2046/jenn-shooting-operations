@@ -4,7 +4,7 @@ import {boardView,beijingParts} from './board-model.js';
 import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-ordered-refs-r13';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
-const conditionedBoard=globalThis.location?.origin==='http://127.0.0.1:42825';
+const conditionedBoard=globalThis.location?.origin==='http://127.0.0.1:42827';
 const today=()=>protocolVersion===3?new Date((conditionedBoard?'2026-10-12':beijingParts(new Date()).date)+'T12:00:00'):new Date();
 const $ = selector => document.querySelector(selector);
 const calendar = $('#calendar');
@@ -121,12 +121,29 @@ function editorialContent(session,tasks,names,state,uid,onResize){
     }
     let index=0;
     const active=()=>gallery.children[index];
-    const refresh=()=>{zoom.disabled=!active()?.querySelector('.reference-zoom img')?.naturalWidth;};
+    const refresh=()=>{
+      const photo=active()?.querySelector('.reference-zoom img');
+      zoom.disabled=!photo?.naturalWidth;
+      // Use only the already loaded reference as a soft matte; the actual photo stays intact.
+      if(!zoom.disabled&&photo.src.startsWith('blob:'))cover.style.setProperty('--cover-matte','url('+JSON.stringify(photo.src)+')');
+      else cover.style.removeProperty('--cover-matte');
+    };
+    const motion=matchMedia('(prefers-reduced-motion: reduce)');
+    let transition;
     const show=i=>{
+      const direction=Math.sign(i-index);
+      transition?.cancel();
       index=(i+refs.length)%refs.length;
       for(const [j,slot] of [...gallery.children].entries())slot.hidden=j!==index;
       count.textContent=(index+1)+' / '+refs.length;
       refresh();
+      if(direction&&!motion.matches&&active()?.animate){
+        const frame=active().querySelector('.reference-zoom');
+        if(frame)transition=frame.animate(
+          [{opacity:.64,transform:'translateX('+(direction*12)+'px)'},{opacity:1,transform:'translateX(0)'}],
+          {duration:190,easing:'cubic-bezier(.2,.65,.25,1)'}
+        );
+      }
     };
     zoom.addEventListener('click',()=>active()?.querySelector('.reference-zoom')?.click());
     cover.addEventListener('load',refresh,true);

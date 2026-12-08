@@ -48,7 +48,7 @@ try {
  const clock=()=>new Date(previewNow);
  const {createBrowserSessionOptionsFromEnv}=await import(pathToFileURL(join(f.app,'src/browser-session-v1.mjs')));
  const {createOwnerFieldV1}=await import(pathToFileURL(join(f.app,'src/owner-field-v1.mjs')));
- const base='127.0.0.1:42825',loopOrigin='http://'+base,privateOrigin='https://'+base;
+ const base='127.0.0.1:42827',loopOrigin='http://'+base,privateOrigin='https://'+base;
  const env={...process.env,JSO_BROWSER_SESSION_RUNTIME:'enabled',JSO_BROWSER_ORIGIN:privateOrigin};
  const runtime=createBrowserSessionOptionsFromEnv(env).browserSessionRuntime;
  const bearer=createBusinessRuntimeOptionsFromEnv(env).schedulingAuthenticate;
@@ -60,7 +60,7 @@ try {
   if(req.headers.origin===loopOrigin)req.headers.origin=privateOrigin;
   try{await app(req,res);}catch(err){console.error(err.message);if(!res.headersSent)res.writeHead(500);res.end();}
  });
- server.listen(42825,'127.0.0.1');await once(server,'listening');console.log('PREVIEW '+server.address().port);
+ server.listen(42827,'127.0.0.1');await once(server,'listening');console.log('PREVIEW '+server.address().port);
  const stop=()=>server.close(()=>fixtureServer.close(()=>{f.close();process.exit(0);}));
  const timer=setTimeout(stop,2*60*60*1000);timer.unref();process.once('SIGTERM',stop);process.once('SIGINT',stop);
 }catch(e){f.close();throw e;}
