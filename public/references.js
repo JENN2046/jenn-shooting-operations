@@ -36,7 +36,7 @@ export function referenceGallery(references,getToken,publicBoard=false,options={
    if(!entry){
     entry={};images.set(id,entry);
     entry.pending=(async()=>{
-     const response=await fetch((publicBoard?'/api/v3/public/board/references/':'/api/v3/business/references/')+encodeURIComponent(reference.id),{credentials:publicBoard?'omit':'same-origin',headers:!publicBoard&&token?{Authorization:'Bearer '+token}:{}});
+     const response=await fetch((options.previewReferencePath||(publicBoard?'/api/v3/public/board/references/':'/api/v3/business/references/'))+encodeURIComponent(reference.id),{credentials:publicBoard?'omit':'same-origin',headers:!publicBoard&&token?{Authorization:'Bearer '+token}:{}});
      if(!response.ok)throw Error(publicBoard?'参考图已不可用，请刷新看板后重试。':'参考图读取失败，请重新登录或刷新后重试。');
      const blob=await response.blob();
      if(current!==generation||images.get(id)!==entry||token!==getToken())return;

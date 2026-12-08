@@ -1,10 +1,11 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-ordered-refs-r13';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-ordered-refs-r18';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
-const conditionedBoard=globalThis.location?.origin==='http://127.0.0.1:42827';
+const conditionedBoard=globalThis.location?.origin==='http://127.0.0.1:42828';
+const internalPreview=conditionedBoard&&new URLSearchParams(location.search).get('view')==='internal';
 const today=()=>protocolVersion===3?new Date((conditionedBoard?'2026-10-12':beijingParts(new Date()).date)+'T12:00:00'):new Date();
 const $ = selector => document.querySelector(selector);
 const calendar = $('#calendar');
@@ -93,11 +94,13 @@ function deferFloatClose(item){
     closeCard();
   },250);
 }
-function editorialContent(session,tasks,names,state,uid,onResize){
+function editorialContent(session,tasks,names,state,uid){
   const body=element('div','session-float-paper');
   const mast=element('div','session-hero-mast');
   const day=element('div','session-hero-eyebrow');
-  day.append(element('span','','拍摄场次'),element('time','',session.date),element('span','status-badge '+state,labels[state]));
+  const status=internalPreview&&state==='blocked'&&session.runs?.some(r=>r.reasonCode==='sampleWaiting')?'待样品确认':labels[state];
+  const date=element('time','',session.date);date.dateTime=session.date;
+  day.append(element('span','',internalPreview?'内部排班':'拍摄场次'),date,element('span','status-badge '+state,status));
   const title=element('h3','',names||'拍摄场次');title.id=uid+'-title';
   const time=element('p','session-float-time',session.start+'–'+session.end);
   mast.append(day,title,time);body.append(mast);
@@ -105,9 +108,11 @@ function editorialContent(session,tasks,names,state,uid,onResize){
   const refs=[...new Map(tasks.flatMap(t=>t.references||[]).map(ref=>[ref.id,ref])).values()];
   if(refs.length){
     const cover=element('div','session-cover');cover.setAttribute('role','region');cover.setAttribute('aria-label','拍摄参考图');
-    const gallery=referenceGallery(refs,()=>token,publicBoard,{inline:true,ordered:true});
+    const frame=element('div','session-cover-frame');
+    const gallery=referenceGallery(refs,()=>token,publicBoard,{inline:true,ordered:true,
+      previewReferencePath:internalPreview?'/api/demo/internal/references/':undefined});
     gallery.id=uid+'-images';
-    cover.append(gallery);body.append(cover);
+    cover.append(gallery);frame.append(cover);body.append(frame);
     const zoom=element('button','session-hero-zoom');
     zoom.type='button';zoom.disabled=true;
     const arrow=element('span','session-hero-zoom-arrow','↗');arrow.setAttribute('aria-hidden','true');
@@ -149,10 +154,10 @@ function editorialContent(session,tasks,names,state,uid,onResize){
     cover.addEventListener('load',refresh,true);
     cover.addEventListener('error',()=>queueMicrotask(refresh),true);
     if(refs.length>1){
-      const controls=element('div','session-cover-controls');
-      controls.append(prev,count,next);cover.append(controls);
+      frame.classList.add('has-pagination');
+      frame.append(prev,next,count);
       prev.addEventListener('click',()=>show(index-1));next.addEventListener('click',()=>show(index+1));
-      cover.addEventListener('keydown',event=>{
+      frame.addEventListener('keydown',event=>{
         if(event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;
         event.preventDefault();show(index+(event.key==='ArrowRight'?1:-1));
       });
@@ -169,14 +174,31 @@ function editorialContent(session,tasks,names,state,uid,onResize){
     }
     show(0);
   }
-  const details=element('details','session-editorial-details');
-  const summary=element('summary','session-editorial-summary');
-  const toggle=element('span','session-editorial-chevron','⌄');toggle.setAttribute('aria-hidden','true');
-  summary.append(element('span','','详细信息'),toggle);
-  const info=element('div','session-editorial-info');
-  info.append(...sessionDetailContent(session,tasks,true,false));
-  details.append(summary,info);body.append(details);
-  details.addEventListener('toggle',onResize);
+  if(!internalPreview)return body;
+  const info=element('section','session-editorial-details session-editorial-info');
+  info.setAttribute('aria-label','场次信息');
+  for(const task of tasks){
+    const section=element('section','session-editorial-task');
+    if(tasks.length>1)section.append(element('h4','',task.name));
+    const facts=element('dl','session-editorial-facts');
+    for(const [label,value] of [['拍摄类型',taskType(task)],['客户',task.client],['提报人',task.request?.requestedBy]]){
+      const cell=element('div','session-editorial-fact');
+      cell.append(element('dt','',label),element('dd','',value||'未填写'));facts.append(cell);
+    }
+    section.append(facts);
+    const below=element('div','session-editorial-extra');
+    below.append(element('p','session-editorial-line','拍摄地点：'+(session.previewPlace||'待确认')));
+    const requirements=(task.deliver||'').split(String.fromCharCode(10)).flatMap(line=>line.split(/[；;]/u)).map(v=>v.trim()).filter(Boolean).slice(0,3);
+    if(requirements.length){
+      below.append(element('h4','','拍摄要求'));
+      const list=element('ul','session-editorial-requirements');
+      for(const req of requirements)list.append(element('li','',req));
+      below.append(list);
+    }
+    if(task.previewPreparation)below.append(element('h4','','准备提醒'),element('p','session-editorial-line',task.previewPreparation));
+    section.append(below);info.append(section);
+  }
+  body.append(info);
   return body;
 }
 
@@ -185,9 +207,7 @@ function buildFloat(item,session,tasks,names,state){
   if(tasks.some(t=>t.references?.length))node.classList.add('with-hero');
   const uid='session-float-'+(++popupCount);
   node.id=uid;
-  node.renderEditorial=()=>editorialContent(session,tasks,names,state,uid,()=>{
-    if(openCard===item&&node.matches(':popover-open'))placeFloat(item,node);
-  });
+  node.renderEditorial=()=>editorialContent(session,tasks,names,state,uid);
   node.setAttribute('popover','manual');
   node.setAttribute('role','region');
   node.setAttribute('aria-labelledby',uid+'-title');
@@ -282,7 +302,7 @@ function showDetails(session,tasks){
   closeCard();
   if(editorial){
     const wrapper=element('div','reference-three');
-    wrapper.append(editorialContent(session,tasks,tasks.map(t=>t.name).join(' / '),displayState(session,tasks),'session-modal-editorial',()=>{}));
+    wrapper.append(editorialContent(session,tasks,tasks.map(t=>t.name).join(' / '),displayState(session,tasks),'session-modal-editorial'));
     target.replaceChildren(wrapper);
   }else target.replaceChildren(...sessionDetailContent(session,tasks));
   if(!dialog.open)dialog.showModal();
@@ -512,7 +532,7 @@ async function loadBoard() {
       document.querySelector('.legend').textContent='北京时间 · 实际进度以开拍和完成记录为准';
       if(!token&&!publicBoard){clearBoardReadView();$('#board-login').hidden=false;showMessage(message,'请使用 Jenn 业务身份登录。');return;}
     }
-    const response=await fetch(protocolVersion===3?(publicBoard?'/api/v3/public/board':'/api/v3/business/board'):'/api/v1/snapshot',{credentials:publicBoard?'omit':'same-origin',cache:'no-store',headers:!publicBoard&&token?{Authorization:'Bearer '+token}:{}});
+    const response=await fetch(internalPreview?'/api/demo/internal/board':protocolVersion===3?(publicBoard?'/api/v3/public/board':'/api/v3/business/board'):'/api/v1/snapshot',{credentials:publicBoard?'omit':'same-origin',cache:'no-store',headers:!publicBoard&&token?{Authorization:'Bearer '+token}:{}});
     if(!response.ok)throw Error(response.status===401?'登录失效或令牌无效，请重新登录。':response.status===403?'没有此看板的访问权限。':'排班读取失败，请刷新重试。');
     const result=await response.json();if(epoch!==authEpoch)return;const detailId=$('#session-dialog').open?$('#session-dialog').dataset.sessionId:null;
     currentSnapshot=protocolVersion===3?boardView(result):result.snapshot;
