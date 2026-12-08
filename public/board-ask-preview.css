@@ -358,7 +358,7 @@ body[data-ask-preview=on] .session-float-paper .reference-item{
 
 /* Hero edition: editorial headline above one broad framed photo, not a 50/50 split. */
 body[data-ask-preview=on] .session-float.with-hero .session-float-paper{
- background:linear-gradient(172deg,#fbf7ef,#f5ede3);
+ background:var(--editorial-paper,#f6f4f1);
  padding:20px 21px 16px;
 }
 body[data-ask-preview=on] .session-float.with-hero .session-float-paper>h3{
@@ -394,7 +394,7 @@ body[data-ask-preview=on] .session-float.with-hero .session-detail-meta{
 
 /* Reference 3: warm ivory rim, white editorial mast, one photo and a small lower notch. */
 body[data-ask-preview=on] .reference-three{
- --editorial-paper:#fdfcfa;
+ --editorial-paper:#f6f4f1;
  background:var(--editorial-paper);
  border:7px solid #eee6da;
  border-radius:26px;
@@ -428,7 +428,7 @@ body[data-ask-preview=on] .reference-three .session-hero-zoom-arrow{
 }
 body[data-ask-preview=on] .reference-three .session-cover{
  position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1.6;max-height:52dvh;
- border-radius:19px;background:#ebe5dc;touch-action:pan-y pinch-zoom;
+ border-radius:19px;background:var(--editorial-paper);touch-action:pan-y pinch-zoom;
 }
 body[data-ask-preview=on] .reference-three .session-cover .reference-gallery,
 body[data-ask-preview=on] .reference-three .session-cover .reference-item{height:100%;min-height:0}
@@ -574,4 +574,405 @@ body[data-ask-preview=on] .session-editorial-dialog{overscroll-behavior:contain}
 @media(max-width:760px) and (max-height:650px){
  body[data-ask-preview=on] .reference-three:has(.session-editorial-details) .session-cover{max-height:clamp(88px,calc(100dvh - 508px),142px)}
  body[data-ask-preview=on] .reference-three:has(.session-editorial-details) .session-hero-mast{padding-top:19px;padding-bottom:11px}
+}
+
+/* R19: readable text first, one centered photo and its controls below. */
+body[data-ask-preview=on] .reference-three .session-hero-mast{
+ padding:22px 16px 15px;gap:8px
+}
+body[data-ask-preview=on] .reference-three .session-hero-eyebrow{
+ font-size:12px;letter-spacing:0;gap:6px 8px
+}
+body[data-ask-preview=on] .session-hero-slot{font-variant-numeric:tabular-nums}
+body[data-ask-preview=on] .reference-three .session-editorial-info{
+ border-top:0;margin:0;padding:0 7px 9px
+}
+body[data-ask-preview=on] .reference-three .session-editorial-facts{margin-bottom:11px}
+body[data-ask-preview=on] .session-editorial-extra p,.session-editorial-requirements{line-height:1.45}
+body[data-ask-preview=on] .reference-three .session-cover-actions{
+ display:flex;justify-content:center;padding:4px 0 8px;border-top:1px solid #e8e0d6
+}
+body[data-ask-preview=on] .reference-three .session-cover-frame{
+ --cover-limit:52dvh;--cover-controls:0px;
+ inline-size:min(100%,calc(1.6 * var(--cover-limit) + var(--cover-controls)));
+ margin-inline:auto;margin-bottom:2px
+}
+body[data-ask-preview=on] .reference-three .session-cover-frame.has-pagination{
+ --cover-controls:calc(2 * var(--photo-control) + 2 * var(--photo-gap))
+}
+body[data-ask-preview=on] .reference-three .session-cover-frame .session-cover{
+ inline-size:100%;max-height:var(--cover-limit);justify-self:center
+}
+@media(min-width:761px){
+ body[data-ask-preview=on] .reference-three .session-editorial-extra{
+  grid-template-columns:1.2fr 1fr;grid-template-rows:auto 1fr;column-gap:18px
+ }
+ body[data-ask-preview=on] .reference-three .session-editorial-needs{grid-area:1/1/3/2}
+ body[data-ask-preview=on] .reference-three .session-editorial-place{grid-area:1/2}
+ body[data-ask-preview=on] .reference-three .session-editorial-preparation{grid-area:2/2}
+}
+@media(max-height:950px){
+ body[data-ask-preview=on] .reference-three:has(.session-editorial-details) .session-cover-frame{
+  --cover-limit:clamp(108px,calc(100dvh - 470px),352px)
+ }
+ body[data-ask-preview=on] .reference-three:has(.session-editorial-details) .session-hero-mast{
+  padding-block:16px 12px
+ }
+}
+@media(max-width:760px){
+ body[data-ask-preview=on] .reference-three .session-editorial-facts{
+  grid-template-columns:1fr 1fr;row-gap:6px;padding:8px 10px
+ }
+ body[data-ask-preview=on] .reference-three .session-editorial-fact:first-child{
+  grid-column:1/-1;padding-bottom:6px;border-bottom:1px solid #e8dfd5
+ }
+ body[data-ask-preview=on] .reference-three .session-editorial-fact:nth-child(2){border-left:0;padding-left:0}
+ body[data-ask-preview=on] .reference-three:has(.session-editorial-details) .session-cover-frame{
+  --cover-limit:clamp(90px,calc(100dvh - 510px),200px)
+ }
+ body[data-ask-preview=on] .session-editorial-dialog .reference-three:has(.session-editorial-details) .session-hero-mast{
+  padding-top:24px;padding-bottom:11px
+ }
+}
+
+/* R20: an editorial brief, not a stack of boxed form sections. */
+body[data-ask-preview=on] .reference-three .session-editorial-info{padding:0 8px 8px}
+body[data-ask-preview=on] .reference-three .session-hero-eyebrow{color:#51463d}
+body[data-ask-preview=on] .reference-three .session-editorial-facts{
+ grid-template-columns:1.25fr 1fr 1fr 1.1fr;gap:12px;
+ padding:12px 0 11px;margin:0;border:0;border-block:1px solid #e7ded4;border-radius:0;background:none
+}
+body[data-ask-preview=on] .reference-three .session-editorial-fact:is(:first-child,:nth-child(2),:nth-child(3),:last-child){
+ grid-column:auto;padding:0;border:0;margin:0
+}
+body[data-ask-preview=on] .reference-three .session-editorial-fact dt{
+ color:#63554a;font-size:11px;font-weight:500;margin:0 0 4px;line-height:1.35
+}
+body[data-ask-preview=on] .reference-three .session-editorial-fact dd{
+ font-size:14px;font-weight:650;line-height:1.35;color:#291f18
+}
+body[data-ask-preview=on] .reference-three .session-editorial-extra{
+ display:flex;flex-direction:column;gap:7px;padding:10px 0 5px;
+ color:#352a21;font-size:14px;line-height:1.45
+}
+body[data-ask-preview=on] .reference-three .session-brief-line{
+ display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;gap:3px 12px
+}
+body[data-ask-preview=on] .reference-three .session-brief-line>h4{
+ color:#63554a;font-size:12px;font-weight:600;line-height:1.35;margin:0
+}
+body[data-ask-preview=on] .reference-three .session-editorial-requirements{
+ list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:3px 12px
+}
+body[data-ask-preview=on] .reference-three .session-editorial-requirements li{
+ display:flex;gap:5px;min-width:0;max-width:100%;overflow-wrap:anywhere
+}
+body[data-ask-preview=on] .reference-three .session-editorial-requirements li::before{content:'·';color:#856d5b}
+body[data-ask-preview=on] .reference-three .session-editorial-preparation p{overflow-wrap:anywhere}
+@media(max-width:760px){
+ body[data-ask-preview=on] .reference-three .session-editorial-info{padding-inline:6px}
+ body[data-ask-preview=on] .reference-three .session-editorial-facts{
+  grid-template-columns:minmax(0,1fr);gap:5px;padding:9px 0
+ }
+ body[data-ask-preview=on] .reference-three .session-editorial-fact,
+ body[data-ask-preview=on] .reference-three .session-brief-line{
+  display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;gap:8px
+ }
+ body[data-ask-preview=on] .reference-three .session-editorial-fact dt{margin:0;font-size:12px}
+ body[data-ask-preview=on] .reference-three .session-editorial-fact dd{font-size:14px}
+ body[data-ask-preview=on] .reference-three .session-editorial-extra{row-gap:8px;padding-block:9px 2px}
+}
+
+/* R21 visitor poster: public name, planned time and a non-interactive text status. */
+body[data-ask-preview=on] .reference-three .visitor-card .session-hero-mast{padding:29px 14px 19px;gap:9px}
+body[data-ask-preview=on] .reference-three .visitor-card-kind{
+ margin:0;color:#665746;font-size:11px;letter-spacing:.14em;line-height:1.4
+}
+body[data-ask-preview=on] .reference-three .visitor-card-when{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px 12px;
+ color:#342a22;font-size:14px;line-height:1.4
+}
+body[data-ask-preview=on] .reference-three .visitor-card-range{
+ font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap
+}
+body[data-ask-preview=on] .reference-three .visitor-card-when .status-badge{font-size:11px;font-weight:550}
+body[data-ask-preview=on] .reference-three .visitor-card-time-label{font-size:11px;color:#6c5d50;margin:0}
+body[data-ask-preview=on] .reference-three .visitor-card .session-cover-actions{border-top:0;padding:0 0 11px}
+body[data-ask-preview=on] .reference-three .visitor-card-no-image .session-hero-mast{padding-bottom:26px}
+@media(max-width:760px){
+ body[data-ask-preview=on] .session-editorial-dialog .reference-three .visitor-card .session-hero-mast{padding-top:25px}
+ body[data-ask-preview=on] .reference-three .visitor-card-when{font-size:13px;gap:5px 8px}
+}
+
+/* R22: use the real regular XiHei cut; numerals have a separate, legible emphasis. */
+body[data-ask-preview=on] .reference-three .visitor-card .session-hero-mast h3{
+ font-family:"Board XiHei",system-ui,sans-serif;font-synthesis:none;
+ font-size:clamp(27px,6.7cqi,43px);font-weight:400;line-height:1.18;
+ letter-spacing:.012em;color:#251e18
+}
+body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-kind{
+ font-size:12px;letter-spacing:.075em;font-weight:400;color:#5f4e3e
+}
+body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-when{
+ font-size:15px;line-height:1.4;color:#3b3027
+}
+body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-range{
+ font-family:system-ui,sans-serif;font-weight:650;font-size:17px;
+ font-variant-numeric:tabular-nums;letter-spacing:.005em;color:#2b2119
+}
+body[data-ask-preview=on] .reference-three .session-float-paper.visitor-card .visitor-card-when .status-badge{
+ font-size:12px;font-weight:500;font-synthesis:none;line-height:1.25;padding:3px 7px
+}
+body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-time-label{
+ font-size:12px;line-height:1.35;color:#65564a
+}
+@media(max-width:760px){
+ body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-when{font-size:14px}
+ body[data-ask-preview=on] .reference-three .visitor-card .visitor-card-range{font-size:16px}
+}
+
+/* Visitor preview trial: a warm editorial panel beside one uninterrupted image. */
+body[data-ask-preview=on] .session-float.reference-three:has(.visitor-card-with-image){padding:4px}
+
+body[data-ask-preview=on] .reference-three .visitor-card-with-image{padding:0}
+body[data-ask-preview=on] .reference-three .visitor-bento{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:3px;
+ overflow:hidden;border-radius:18px;
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media{
+ min-width:0;display:flex;flex-direction:column;justify-content:center;
+ border-radius:15px;padding:7px 7px 1px;
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover-frame{
+ inline-size:100%;margin-block:0;
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover{
+ border-radius:11px;
+}
+body[data-ask-preview=on] .reference-three .visitor-card .visitor-bento-media .session-cover-actions{
+ padding:5px 0 7px;
+}
+@container (min-width: 535px){
+ body[data-ask-preview=on] .reference-three .visitor-bento{
+  grid-template-columns:minmax(0, 2fr) minmax(0, 3fr);
+  gap:0;padding:3px;border-radius:18px;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-card .visitor-bento .session-hero-mast{
+  border-radius:0;text-align:left;justify-items:start;align-content:center;
+  padding:23px clamp(16px,3.8cqi,29px);gap:11px;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-bento .session-hero-mast h3{
+  font-size:clamp(27px,5.4cqi,40px);text-wrap:pretty;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-bento .visitor-card-when{
+  display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;justify-content:stretch;gap:5px;padding-top:11px;border-top:1px solid var(--line);
+  inline-size:100%;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-bento .visitor-card-range{font-size:19px}
+ body[data-ask-preview=on] .reference-three .visitor-bento .visitor-card-when .status-badge{
+  grid-row:3; margin-top:3px;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-bento-media{
+  border-radius:13px;padding:8px 8px 0;
+ }
+ body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover{aspect-ratio:1.42}
+ body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover::before{opacity:.38}
+}
+
+/* One Board palette: the photo and meaningful status are the only accents. */
+body[data-ask-preview=on] .reference-three .visitor-bento :is(.visitor-card-kind,.visitor-card-time-label){
+ color:var(--muted);
+}
+body[data-ask-preview=on] .reference-three .visitor-bento .session-hero-mast :is(h3,.visitor-card-range){color:var(--ink)}
+body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover::before{display:none}
+body[data-ask-preview=on] .reference-three .visitor-bento-media :is(.session-hero-zoom,.session-cover-frame .session-cover-nav){
+ background:var(--board-tint);border-color:var(--line);color:var(--ink);box-shadow:none;
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media .session-hero-zoom-arrow{
+ background:var(--board-control);color:var(--ink)
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media :is(.session-hero-zoom,.session-cover-frame .session-cover-nav):hover{
+ background:var(--board-control);
+}
+
+/* Reserve the generous desktop scale for the floating photo preview. */
+@media(min-width:761px){
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento{
+  grid-template-columns:minmax(0, .91fr) minmax(0, 1.69fr);
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento-media .session-cover-frame{
+  --cover-limit:70dvh;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento-media .session-cover{
+  aspect-ratio:1.27;
+ }
+}
+
+/* Editorial hierarchy for the desktop photo card. Use the existing Board colors and typefaces. */
+@container (min-width: 640px){
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-card .visitor-bento .session-hero-mast{
+  padding:26px clamp(20px,3.05cqi,34px);gap:0;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-kind{
+  font-size:13px;line-height:1.4;letter-spacing:.085em;margin:0 0 9px;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .session-hero-mast h3{
+  font-size:clamp(31px,4.65cqi,48px);line-height:1.16;letter-spacing:.012em;
+  max-inline-size:100%;overflow-wrap:anywhere;text-wrap:pretty;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when{
+  grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;
+  gap:8px 8px;margin-top:20px;padding-top:14px;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when time{
+  grid-area:1 / 1;font-size:14px;line-height:1.35;color:var(--muted);
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when .status-badge{
+  grid-area:1 / 2;justify-self:end;margin:0;font-size:12px;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when .visitor-card-range{
+  grid-area:2 / 1 / 3 / -1;font-size:clamp(23px,3.0cqi,32px);
+  line-height:1.12;font-weight:620;letter-spacing:-.018em;
+ }
+ body[data-ask-preview=on] .session-float.reference-three.with-hero .visitor-bento .visitor-card-time-label{
+  margin-top:7px;font-size:12px;line-height:1.4;
+ }
+}
+
+
+/* Single opaque paper surface for all large previews, with or without media. */
+body[data-ask-preview=on] :is(.session-float.reference-three,.session-editorial-dialog){
+ --editorial-paper:#f6f4f1;
+ background:var(--editorial-paper);
+ border-width:1px;
+ border-color:#d6cdbf;
+}
+body[data-ask-preview=on] .session-float.reference-three{
+ backdrop-filter:none;
+}
+body[data-ask-preview=on] .reference-three .visitor-bento-media .session-cover{
+ background:var(--editorial-paper);
+}
+
+
+/* Visitor calendar tickets: no visible time or status text; full labels remain on the button. */
+body[data-ask-preview=on] .session-ticket::before{display:none}
+body[data-ask-preview=on] .session-ticket .session-summary{
+ display:block;padding:0;overflow:hidden;container-type:inline-size;
+}
+body[data-ask-preview=on] .session-ticket .session-summary:focus-visible{
+ outline:2px solid #755139;outline-offset:-2px;
+}
+body[data-ask-preview=on] .week-session.session-ticket .session-summary{container-type:size}
+body[data-ask-preview=on] .month-session.session-ticket .session-summary{min-height:37px}
+body[data-ask-preview=on] .agenda-session.session-ticket .session-summary{min-height:0}
+body[data-ask-preview=on] .session-ticket .session-summary .status-badge{display:none}
+body[data-ask-preview=on] .session-ticket-grid{
+ box-sizing:border-box;display:grid;position:relative;
+ block-size:100%;min-width:0;overflow:hidden;
+ align-items:center;align-content:stretch;
+}
+body[data-ask-preview=on] .month-session.session-ticket .session-ticket-grid{min-block-size:37px}
+body[data-ask-preview=on] .agenda-session.session-ticket .session-ticket-grid{min-block-size:56px}
+body[data-ask-preview=on] .session-ticket .session-name{
+ grid-area:title;display:block;min-width:0;white-space:nowrap;
+ text-overflow:ellipsis;overflow:hidden;font-size:13px;line-height:14px;
+}
+body[data-ask-preview=on] .agenda-session.session-ticket .session-name{font-size:16px;line-height:21px}
+body[data-ask-preview=on] .session-ticket .ticket-type{
+ grid-area:type;font-size:13px;line-height:18px;color:#61554d;text-align:center;
+}
+
+/* Apricot reference: the tint belongs to the card, with a dark round status mark. */
+body[data-ask-preview=on] .session-card.session-ticket{
+ --wash:rgba(208,190,162,.46);--wash-halo:rgba(227,213,187,.48);--mark:#665b4b;
+}
+body[data-ask-preview=on] .session-card.session-ticket.state-live{
+ --wash:rgba(221,143,66,.98);--wash-halo:rgba(238,186,122,.79);--mark:#293128;
+}
+body[data-ask-preview=on] .session-card.session-ticket.state-blocked{
+ --wash:rgba(210,94,88,.79);--wash-halo:rgba(244,185,169,.66);--mark:#302d28;
+}
+body[data-ask-preview=on] .session-card.session-ticket.state-completed{
+ --wash:rgba(135,167,136,.68);--wash-halo:rgba(193,222,180,.60);--mark:#3b5644;
+}
+body[data-ask-preview=on] .session-card.session-ticket.state-cancelled{
+ --wash:rgba(161,153,154,.64);--wash-halo:rgba(218,212,211,.68);--mark:#51494b;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session):not(.is-open){
+ background-color:#f9f8f4;
+ background-image:
+  radial-gradient(ellipse 78% 112% at 52% -5%,
+   var(--wash) 0%,color-mix(in srgb,var(--wash) 88%,transparent) 23%,
+   color-mix(in srgb,var(--wash) 49%,transparent) 48%,
+   color-mix(in srgb,var(--wash) 14%,transparent) 74%,transparent 96%),
+  radial-gradient(ellipse 98% 118% at 50% -5%,
+   var(--wash-halo) 0%,color-mix(in srgb,var(--wash-halo) 62%,transparent) 45%,
+   color-mix(in srgb,var(--wash-halo) 26%,transparent) 75%,transparent 100%);
+ background-size:100% 100%;background-position:center;background-repeat:no-repeat;
+ border-color:#ebe4d9;
+ border-radius:11px;
+ box-shadow:inset 0 1px 0 #fff9,0 1px 2px #39291b14;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid{
+ grid-template-columns:minmax(0,1fr);
+ grid-template-areas:"title";
+ padding-inline:7px 16px;
+}
+body[data-ask-preview=on] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+ grid-template-areas:"title" "type";
+ padding:12px 28px 10px 12px;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::before{
+ content:none;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::after{
+ content:"";position:absolute;inset:4px 5px auto auto;inline-size:8px;block-size:8px;
+ border-radius:50%;background:var(--mark);mask-image:none;pointer-events:none;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-name{
+ color:#2d2b24;font-weight:550;
+}
+@container (min-height: 44px){
+ body[data-ask-preview=on] .week-session.session-card.session-ticket .session-summary .session-name{
+  align-self:end;margin-block-end:7px;font-size:14px;
+ }
+ body[data-ask-preview=on] .week-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+  inset:6px 6px auto auto;inline-size:12px;block-size:12px;
+ }
+}
+@container (max-height: 27px){
+ body[data-ask-preview=on] .week-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+  inset-block-start:50%;transform:translateY(-50%);inline-size:6px;block-size:6px;
+ }
+}
+body[data-ask-preview=on] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+ inset:8px 10px auto auto;inline-size:14px;block-size:14px;
+}
+
+/* Center content on the whole card. The read-only status glyph floats above. */
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid{
+ padding-inline:15px;
+ text-align:center;
+}
+body[data-ask-preview=on] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-name{
+ align-self:center;
+ margin-block:0;
+ text-align:center;
+}
+body[data-ask-preview=on] .session-card.session-ticket.state-live{--state-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2212%22%20fill%3D%22%23302d28%22%2F%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M9.5%207.8a.55.55%200%200%201%20.84-.46l6.2%204.2a.56.56%200%200%201%200%20.92l-6.2%204.2a.55.55%200%200%201-.84-.46z%22%2F%3E%3C%2Fsvg%3E")}
+body[data-ask-preview=on] .session-card.session-ticket.state-blocked{--state-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2212%22%20fill%3D%22%23302d28%22%2F%3E%3Crect%20fill%3D%22%23fff%22%20x%3D%228%22%20y%3D%227.5%22%20width%3D%222.8%22%20height%3D%229%22%20rx%3D%22.65%22%2F%3E%3Crect%20fill%3D%22%23fff%22%20x%3D%2213.2%22%20y%3D%227.5%22%20width%3D%222.8%22%20height%3D%229%22%20rx%3D%22.65%22%2F%3E%3C%2Fsvg%3E")}
+body[data-ask-preview=on] .session-card.session-ticket:is(.state-live,.state-blocked):is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::after{
+ inline-size:14px;block-size:14px;
+ background:var(--state-glyph) center/contain no-repeat;
+}
+@container (min-height:44px){
+ body[data-ask-preview=on] .week-session.session-card.session-ticket:is(.state-live,.state-blocked) .session-summary .session-ticket-grid::after{
+  inline-size:18px;block-size:18px;
+ }
+}
+@container (max-height:27px){
+ body[data-ask-preview=on] .week-session.session-card.session-ticket:is(.state-live,.state-blocked) .session-summary .session-ticket-grid::after{
+  inline-size:11px;block-size:11px;
+ }
 }

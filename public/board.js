@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-ordered-refs-r18';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-card-visual-v1';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const conditionedBoard=globalThis.location?.origin==='http://127.0.0.1:42828';
@@ -14,6 +14,8 @@ const board = $('#board');
 const agenda = $('#day-agenda');
 const mobile = matchMedia('(max-width: 760px)');
 const labels = { live: '拍摄中', scheduled: '已排期', blocked:'受阻', completed: '已完成', cancelled: '已取消' };
+const publicLabels={scheduled:'已安排',blocked:'拍摄暂缓',live:'拍摄中',completed:'已完成',cancelled:'已取消'};
+const labelForCard=state=>(conditionedBoard&&!internalPreview?publicLabels:labels)[state]||'待更新';
 let currentSnapshot;
 let viewMode = 'week';
 let anchorDate = new Date();
@@ -76,13 +78,18 @@ function placeFloat(item,float){
   const fits=(spaces,n)=>spaces.find(k=>k[1]>=n);
   const sides=[['right',right],['left',left],['right',viewportRight],['left',viewportLeft]];
   const wide=float.classList.contains('with-hero');
-  const chosen=fits(sides,wide?680:470)||fits(sides,470)||fits(sides,360);
-  const width=Math.min(wide?720:485,chosen?.[1]??viewport-2*edge);
+  const expanded=wide&&publicBoard;
+  const target=expanded?Math.min(1040,Math.max(620,Math.round(viewport*.78)),viewport-2*edge):0;
+  // Use the full screen when a Photo card would be squeezed into the calendar column.
+  // Keep the anchor visible beside the card when it fits; otherwise open above/below it.
+  const chosen=expanded?fits(sides,target):(fits(sides,wide?680:470)||fits(sides,470)||fits(sides,360));
+  const width=expanded?target:Math.min(wide?720:485,chosen?.[1]??viewport-2*edge);
   float.style.width=width+'px';
   const h=float.offsetHeight;
   const x=chosen?(chosen[0]==='right'?anchor.right+gap:anchor.left-gap-width)
-    : Math.max(edge,Math.min(anchor.left, viewport-width-edge));
-  const preferredY=chosen?anchor.top-5:(anchor.bottom+gap+h<=innerHeight?anchor.bottom+gap:anchor.top-gap-h);
+    : Math.max(edge,Math.min(expanded?(anchor.left+anchor.right-width)/2:anchor.left, viewport-width-edge));
+  const below=innerHeight-edge-anchor.bottom-gap, above=anchor.top-edge-gap;
+  const preferredY=chosen?anchor.top-5:(below>=h||expanded&&below>=above?anchor.bottom+gap:anchor.top-gap-h);
   const top=Math.max(edge,Math.min(preferredY,innerHeight-h-edge));
   float.style.left=x+'px';
   float.style.top=top+'px';
@@ -98,25 +105,50 @@ function editorialContent(session,tasks,names,state,uid){
   const body=element('div','session-float-paper');
   const mast=element('div','session-hero-mast');
   const day=element('div','session-hero-eyebrow');
-  const status=internalPreview&&state==='blocked'&&session.runs?.some(r=>r.reasonCode==='sampleWaiting')?'待样品确认':labels[state];
-  const date=element('time','',session.date);date.dateTime=session.date;
-  day.append(element('span','',internalPreview?'内部排班':'拍摄场次'),date,element('span','status-badge '+state,status));
   const title=element('h3','',names||'拍摄场次');title.id=uid+'-title';
-  const time=element('p','session-float-time',session.start+'–'+session.end);
-  mast.append(day,title,time);body.append(mast);
+  const date=element('time','',session.date);date.dateTime=session.date;
+  if(internalPreview){
+    const status=state==='blocked'&&session.runs?.some(r=>r.reasonCode==='sampleWaiting')?'待样品确认':labels[state];
+    day.append(date,element('span','','·'),element('span','session-hero-slot',session.start+'–'+session.end),element('span','status-badge '+state,status));
+    mast.append(title,day);
+  }else{
+    body.classList.add('visitor-card');
+    const publicTypes=[...new Set(tasks.map(t=>t.publicType).filter(Boolean))];
+    const eyebrow=element('p','visitor-card-kind',publicTypes.length===1?publicTypes[0]:'拍摄排期');
+    const when=element('div','visitor-card-when');
+    const dateParts=new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Shanghai'}).formatToParts(new Date(session.date+'T12:00:00+08:00'));
+    date.textContent=dateParts.map(p=>p.type==='weekday'?' · '+p.value:p.value).join('');
+    const range=element('span','visitor-card-range',session.start+'–'+session.end);
+    const stateText=labelForCard(state);
+    when.append(date,range,element('span','status-badge '+state,stateText));
+    const label=element('p','visitor-card-time-label','计划时段 · 北京时间');
+    mast.append(eyebrow,title,when,label);
+  }
+  body.append(mast);
 
   const refs=[...new Map(tasks.flatMap(t=>t.references||[]).map(ref=>[ref.id,ref])).values()];
+  let frame;
   if(refs.length){
     const cover=element('div','session-cover');cover.setAttribute('role','region');cover.setAttribute('aria-label','拍摄参考图');
-    const frame=element('div','session-cover-frame');
+    frame=element('div','session-cover-frame');
     const gallery=referenceGallery(refs,()=>token,publicBoard,{inline:true,ordered:true,
       previewReferencePath:internalPreview?'/api/demo/internal/references/':undefined});
     gallery.id=uid+'-images';
-    cover.append(gallery);frame.append(cover);body.append(frame);
+    cover.append(gallery);frame.append(cover);
     const zoom=element('button','session-hero-zoom');
     zoom.type='button';zoom.disabled=true;
     const arrow=element('span','session-hero-zoom-arrow','↗');arrow.setAttribute('aria-hidden','true');
-    zoom.append(element('span','','放大参考图'),arrow);mast.append(zoom);
+    zoom.append(element('span','','放大参考图'),arrow);
+    const actions=element('div','session-cover-actions');actions.append(zoom);
+    if(internalPreview)body.append(actions,frame);
+    else {
+      const layout=element('div','visitor-bento');
+      const media=element('div','visitor-bento-media');
+      media.append(frame,actions);
+      layout.append(mast,media);
+      body.classList.add('visitor-card-with-image');
+      body.append(layout);
+    }
     const prev=element('button','session-cover-nav prev','‹');
     const next=element('button','session-cover-nav next','›');
     const count=element('span','session-cover-count');
@@ -174,31 +206,30 @@ function editorialContent(session,tasks,names,state,uid){
     }
     show(0);
   }
-  if(!internalPreview)return body;
+  if(!internalPreview){if(!refs.length)body.classList.add('visitor-card-no-image');return body;}
   const info=element('section','session-editorial-details session-editorial-info');
   info.setAttribute('aria-label','场次信息');
   for(const task of tasks){
     const section=element('section','session-editorial-task');
     if(tasks.length>1)section.append(element('h4','',task.name));
     const facts=element('dl','session-editorial-facts');
-    for(const [label,value] of [['拍摄类型',taskType(task)],['客户',task.client],['提报人',task.request?.requestedBy]]){
+    for(const [label,value] of [['拍摄类型',taskType(task)],['客户',task.client],['提报人',task.request?.requestedBy],['拍摄地点',session.previewPlace||'待确认']]){
       const cell=element('div','session-editorial-fact');
       cell.append(element('dt','',label),element('dd','',value||'未填写'));facts.append(cell);
     }
     section.append(facts);
     const below=element('div','session-editorial-extra');
-    below.append(element('p','session-editorial-line','拍摄地点：'+(session.previewPlace||'待确认')));
     const requirements=(task.deliver||'').split(String.fromCharCode(10)).flatMap(line=>line.split(/[；;]/u)).map(v=>v.trim()).filter(Boolean).slice(0,3);
     if(requirements.length){
-      below.append(element('h4','','拍摄要求'));
+      const needs=element('div','session-brief-line session-editorial-needs');needs.append(element('h4','','拍摄要求'));
       const list=element('ul','session-editorial-requirements');
       for(const req of requirements)list.append(element('li','',req));
-      below.append(list);
+      needs.append(list);below.append(needs);
     }
-    if(task.previewPreparation)below.append(element('h4','','准备提醒'),element('p','session-editorial-line',task.previewPreparation));
+    if(task.previewPreparation){const preparation=element('div','session-brief-line session-editorial-preparation');preparation.append(element('h4','','准备提醒'),element('p','session-editorial-line',task.previewPreparation));below.append(preparation);}
     section.append(below);info.append(section);
   }
-  body.append(info);
+  body.insertBefore(info,body.querySelector('.session-cover-actions'));
   return body;
 }
 
@@ -317,14 +348,23 @@ function sessionElement(session, taskById, mode = 'week') {
   item.dataset.sessionId = session.id;
   const summary = element('button', 'session-summary');
   summary.type = 'button';
-  summary.setAttribute('aria-label', session.start + '至' + session.end + '，' + names + '，' + labels[state] + '，展开详情');
+  summary.setAttribute('aria-label', session.start + '至' + session.end + '，' + names + '，' + labelForCard(state) + '，展开详情');
   summary.setAttribute('aria-expanded', 'false');
   const top = element('span', 'session-top');
   top.append(element('time', '', session.start + '–' + session.end));
-  const badge = element('span', 'status-badge ' + state, labels[state]);
+  const badge = element('span', 'status-badge ' + state, labelForCard(state));
   if (protocolVersion!==3&&state === 'live') badge.title = '按排班时间显示，不代表实际开拍确认';
-  summary.append(top, element('strong', 'session-name', names), badge);
-  if(protocolVersion===3&&session.confirmedForecast)summary.append(element('small','','预计 '+beijingParts(session.confirmedForecast.estimatedEnd).time));
+  if (conditionedBoard && publicBoard) {
+    item.classList.add('session-ticket');
+    if (state === 'blocked') badge.textContent = '暂缓';
+    const grid = element('span', 'session-ticket-grid');
+    const title = element('strong', 'session-name', names);
+    const type = mode === 'agenda' ? [...new Set(tasks.map(task => task.publicType).filter(Boolean))].join(' / ') : '';
+    grid.append(title, badge);
+    if (type) grid.append(element('span', 'ticket-type', type));
+    summary.append(grid);
+  } else summary.append(top, element('strong', 'session-name', names), badge);
+  if(!item.classList.contains('session-ticket')&&protocolVersion===3&&session.confirmedForecast)summary.append(element('small','','预计 '+beijingParts(session.confirmedForecast.estimatedEnd).time));
   const peek = element('div', 'session-peek');
   peek.hidden = true;
   const detail = element('div', 'peek-meta');
@@ -427,7 +467,7 @@ function renderWeek(taskById, sessionsByDate) {
       const startOffset = (minutes(session.start) - startHour * 60) / 60;
       item.style.top = conditionedBoard ? 'calc('+offsetHour(startOffset)+' + 1px)' : startOffset * 64 + 5 + 'px';
       item.style.height = conditionedBoard ? 'max(16px, calc('+offsetHour(length/60)+' - 2px))' : Math.max(54, length * 64 / 60 - 10) + 'px';
-      if(conditionedBoard&&length<45)item.classList.add('compact-time-card');
+      if(conditionedBoard&&!publicBoard&&length<45)item.classList.add('compact-time-card');
       item.style.left = 'calc(' + column * 100 / columns + '% + 5px)';
       item.style.width = 'calc(' + 100 / columns + '% - 10px)';
       if (minutes(session.end) - minutes(session.start) < 75) item.classList.add('short-session');
@@ -557,10 +597,10 @@ function updateLiveStates() {
       Object.keys(labels).forEach(key => item.classList.toggle('state-' + key, key === state));
       const badge = item.querySelector('.status-badge');
       badge.className = 'status-badge ' + state;
-      badge.textContent = labels[state];
+      badge.textContent = labelForCard(state);
       badge.title = state === 'live' ? '按排班时间显示，不代表实际开拍确认' : '';
       const names = session.ids.map(id => taskById.get(id)?.name || id).join(' / ');
-      item.querySelector('.session-summary').setAttribute('aria-label', session.start + '至' + session.end + '，' + names + '，' + labels[state] + '，展开详情');
+      item.querySelector('.session-summary').setAttribute('aria-label', session.start + '至' + session.end + '，' + names + '，' + labelForCard(state) + '，展开详情');
     });
   });
 }

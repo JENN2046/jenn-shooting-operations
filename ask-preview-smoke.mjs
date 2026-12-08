@@ -41,7 +41,7 @@ for(const [width,height,mobile] of [[1920,1080,false],[1536,820,false],[1366,768
  await until(()=>run('return p?.querySelector(".reference-zoom img")?.naturalWidth>0;'));
  await wait(200);
  const sizes=await run('const info=p.querySelector(".session-editorial-info");const rect=s=>p.querySelector(s).getBoundingClientRect();const last=rect(".session-editorial-line:last-child");const photo=rect(".session-cover");return {fields:[...info.querySelectorAll("dt")].map(x=>x.textContent),text:info.innerText,disclosure:!!p.querySelector("details"),lines:info.querySelectorAll("li").length,end:last.bottom,viewport:Math.min(innerHeight,p.getBoundingClientRect().top+p.clientTop+p.clientHeight),left:rect(".prev").right,photoLeft:photo.left,photoRight:photo.right,right:rect(".next").left,fit:getComputedStyle(p.querySelector(".reference-zoom img")).objectFit};');
- assert.deepEqual(sizes.fields,['拍摄类型','客户','提报人']);
+ assert.deepEqual(sizes.fields,['拍摄类型','客户','提报人','拍摄地点']);
  assert.match(sizes.text,/一号摄影棚/);assert.match(sizes.text,/准备提醒/);
  assert.equal(sizes.lines,3);assert.equal(sizes.disclosure,false);assert.equal(sizes.fit,'contain');
  assert.ok(sizes.end<=sizes.viewport+1,JSON.stringify(sizes));assert.ok(sizes.left<sizes.photoLeft&&sizes.photoRight<sizes.right);
@@ -53,6 +53,12 @@ for(const [width,height,mobile] of [[1920,1080,false],[1536,820,false],[1366,768
 }
 const visitor=JSON.stringify(await openCard(1366,768,false,'public'));
 assert.equal(await ev('!!document.querySelector('+visitor+').querySelector(".session-editorial-info,.session-cover")'),false);
+const visitorStyle=await ev('(()=>{const p=document.querySelector('+visitor+'),ticket=document.querySelector(".week-session.session-ticket"), title=ticket.querySelector(".session-name"),g=ticket.querySelector(".session-ticket-grid"),r=title.getBoundingClientRect(),outer=g.getBoundingClientRect();return {paper:getComputedStyle(p).backgroundColor,inner:getComputedStyle(p.querySelector(".visitor-card")).backgroundColor,icon:getComputedStyle(g,"::after").backgroundImage,gradient:getComputedStyle(ticket).backgroundImage,time:!!g.querySelector("time"),center:(r.left+r.right-outer.left-outer.right)/2};})()');
+assert.equal(visitorStyle.paper,'rgb(246, 244, 241)');
+assert.equal(visitorStyle.inner,visitorStyle.paper);
+assert.match(visitorStyle.gradient,/radial-gradient/);
+assert.match(visitorStyle.icon,/image\/svg\+xml/);
+assert.equal(visitorStyle.time,false);assert.ok(Math.abs(visitorStyle.center)<1);
 const publicPayload=await (await fetch(origin+'/api/v3/public/board')).text();
 assert.doesNotMatch(publicPayload,/requestedBy|SYNTHETIC-|previewPreparation|previewPlace|样例客户|样例提报人/);
 assert.equal((await fetch(origin+'/api/v3/public/board',{method:'POST'})).status,405);
