@@ -25,6 +25,8 @@ const STATIC = new Map([
   ['/manage.js', 'manage.js'],
   ['/browser-session.js','browser-session.js'],
   ['/manage.css', 'manage.css'],
+  ['/board-visitor.css', 'board-visitor.css'],
+  ['/board-fonts/xihei.ttf', 'board-fonts/xihei.ttf'],
   ['/submit', 'submit.html'],
   ['/submit/print', 'submit-print.html'],
   ['/submit/video', 'submit-video.html'],
@@ -45,6 +47,7 @@ const TYPES = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
+  ['.ttf', 'font/ttf'],
 ]);
 
 function securityHeaders(response) {

@@ -77,7 +77,7 @@ function pageHarness(){
  const nodes=new Map(),calls=[];let publicMode=false,clearCount=0,privateResolve,publicResolve;
  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{hidden:false,value:'',dataset:{},children:['stale'],open:true,handlers:{},addEventListener(type,fn){this.handlers[type]=fn;},replaceChildren(...children){this.children=children;},close(){this.open=false;}});return nodes.get(selector);};
  const payload=revision=>({ok:true,revisions:{projectionRevision:revision},orderFacts:[],sessions:[]});
- const sandbox={Map,Set,Date,Intl,document:{querySelector:node,addEventListener(){}},window:{addEventListener(){}},matchMedia:()=>({addEventListener(){}}),setInterval:()=>1,clearInterval(){},boardView,beijingParts,showMessage:(el,text)=>el.textContent=text,clearReferenceImages:()=>clearCount++,retainReferenceImages(){},fetch:async(path,options)=>{
+ const sandbox={Map,Set,Date,Intl,document:{body:{toggleAttribute(name,active){if(active)this[name]=true;else delete this[name];}},querySelector:node,addEventListener(){}},window:{addEventListener(){}},matchMedia:()=>({addEventListener(){}}),setInterval:()=>1,clearInterval(){},boardView,beijingParts,showMessage:(el,text)=>el.textContent=text,clearReferenceImages:()=>clearCount++,retainReferenceImages(){},fetch:async(path,options)=>{
   calls.push({path,options});if(path==='/api/client-profile')return{ok:true,json:async()=>({protocolVersion:3,publicBoard:publicMode})};
   return new Promise(resolve=>{const done=revision=>resolve({ok:true,json:async()=>payload(revision)});if(path==='/api/v3/public/board')publicResolve=done;else privateResolve=done;});
  }};
