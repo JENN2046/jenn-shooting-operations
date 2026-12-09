@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-coordination-r2';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-calendar-fit1';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const today=()=>protocolVersion===3?new Date(beijingParts(new Date()).date+'T12:00:00'):new Date();
@@ -364,8 +364,10 @@ function sessionElement(session, taskById, mode = 'week') {
   peek.append(detail, more);
   item.append(summary, peek);
   if(publicBoard&&mode!=='agenda')item.append(buildFloat(item,session,tasks,names,state));
+  // Compact public lists open the same details on click, not a hover panel over the next card.
+  const listDetails=publicBoard&&mode==='agenda';
   item.addEventListener('pointerenter', event => {
-    if(event.pointerType!=='mouse'||mobile.matches)return;
+    if(event.pointerType!=='mouse'||mobile.matches||listDetails)return;
     if(canFloat(item)){
       clearTimeout(closeTimer);clearTimeout(openTimer);
       if(!pinnedCard&&openCard!==item)openTimer=setTimeout(()=>{if(item.isConnected)expandCard(item);},110);
@@ -377,7 +379,7 @@ function sessionElement(session, taskById, mode = 'week') {
       if(openCard===item)deferFloatClose(item);
     }else if(openCard===item&&pinnedCard!==item&&!item.contains(document.activeElement))closeCard();
   });
-  summary.addEventListener('focus', () => { if (!mobile.matches) expandCard(item); });
+  summary.addEventListener('focus', () => { if (!mobile.matches&&!listDetails) expandCard(item); });
   item.addEventListener('focusout', event => {
     if(!item.contains(event.relatedTarget)&&openCard===item){if(canFloat(item))deferFloatClose(item);else closeCard();}
   });
@@ -622,9 +624,16 @@ document.addEventListener('keydown', event => {
 });
 document.addEventListener('click', event => { if (openCard && !openCard.contains(event.target) && !event.target.closest?.('.reference-lightbox')) closeCard(); });
 mobile.addEventListener('change', closeCard);
-window.addEventListener('resize', () => {
-  if (openCard) expandCard(openCard);
-});
+function adjustOpenCard() {
+  if (!openCard) return;
+  if (!openCard.getClientRects().length) { closeCard(); return; }
+  expandCard(openCard);
+}
+// ResizeObserver also covers the calendar column resizing without a viewport change.
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => { if (publicBoard) adjustOpenCard(); }).observe($('.calendar-area'));
+}
+window.addEventListener('resize', adjustOpenCard);
 window.addEventListener('scroll',()=>{
  if(publicBoard&&openCard&&canFloat(openCard)){
   const rect=openCard.getBoundingClientRect();

@@ -53,7 +53,8 @@ body[data-public-board][data-studio-panel] .studio-panel :is(.studio-receipt,.st
 body[data-public-board][data-studio-panel] .studio-panel :is(.studio-muted,.studio-receipt-context,.studio-handoff-status) {
   color: var(--muted);
 }
-@media (min-width: 1181px) {
+/* 880px calendar + 32px gap + at least 300px for the assistant. */
+@container board-shell (width >= 1212px) {
   body[data-public-board][data-studio-panel] .board-layout {
     grid-template-columns: minmax(0,1fr) minmax(300px,22%);
   }

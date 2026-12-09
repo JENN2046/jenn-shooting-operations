@@ -930,3 +930,43 @@ body[data-public-board] .calendar-controls button{min-height:44px;white-space:no
  body[data-public-board] .calendar-controls{margin-top:12px;column-gap:6px}
  body[data-public-board] .calendar-controls #current-period{padding-inline:11px}
 }
+
+/* Keep seven readable columns: ~68px for time plus ~116px per day.
+   The parent and calendar are separate containers so the side panel cannot squeeze the grid. */
+body[data-public-board] .board-shell{container:board-shell / inline-size}
+body[data-public-board] .calendar-area{container:board-calendar / inline-size}
+@container board-shell (width < 1212px){
+ body[data-public-board] .board-heading{max-width:none}
+}
+@container board-calendar (width < 880px){
+ body[data-public-board] .week-calendar{
+  grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto;padding:6px;
+ }
+ body[data-public-board] :is(.week-corner,.week-hours,.week-lane){display:none}
+ body[data-public-board] .week-dayhead{
+  min-width:0;min-height:62px;padding:3px;border:0;border-radius:12px;
+ }
+ body[data-public-board] .week-dayhead .dayhead-inner{padding:7px 0;line-height:1.2}
+ body[data-public-board] .week-dayhead .dayhead-inner>span{font-size:11px}
+ body[data-public-board] .week-dayhead .dayhead-inner strong{font-size:21px;margin:3px 0 0}
+ body[data-public-board] .week-dayhead .day-count{
+  position:static;background:none;color:var(--muted);padding:0;min-height:12px;font-size:9px;line-height:12px;
+ }
+ body[data-public-board] .week-dayhead .dayhead-inner:not(:has(.day-count))::after{content:"";height:12px}
+ body[data-public-board] .week-dayhead[aria-pressed=true] .dayhead-inner{
+  outline:1px solid var(--board-focus);outline-offset:1px;
+ }
+ body[data-public-board] .day-agenda{display:block;margin:18px 0 16px}
+ body[data-public-board] .day-agenda .section-title{justify-content:space-between;margin-bottom:10px}
+ body[data-public-board] .day-agenda h2{font-size:17px}
+ body[data-public-board] .day-agenda .section-title>span{font-size:11px}
+ body[data-public-board] .agenda-session.session-ticket{margin-block:8px}
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+  padding-inline:28px;
+ }
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-name{
+  white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;
+ }
+ body[data-public-board] .month-sessions{display:none}
+ body[data-public-board] .month-count{display:block;color:var(--muted);font-size:10px;line-height:1.2}
+}
