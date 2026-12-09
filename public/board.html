@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -18,6 +19,7 @@
       <div class="board-heading">
         <div><h1>拍摄排班</h1><p id="calendar-title" class="calendar-title" aria-live="polite"></p></div>
         <div class="calendar-controls" aria-label="日历导航">
+          <button id="studio-jump" type="button" class="secondary-button studio-impact" hidden>问看板娘</button>
           <div class="view-switch" aria-label="日历视图">
             <button id="view-week" type="button" aria-pressed="true">周视图</button>
             <button id="view-month" type="button" aria-pressed="false">月视图</button>
@@ -34,12 +36,23 @@
           <section id="day-agenda" class="day-agenda" aria-label="当日场次"></section>
           <div class="calendar-footnote"><span id="period-summary"></span><span class="legend"><i class="legend-print"></i>平面<i class="legend-video"></i>视频</span></div>
         </div>
+        <aside id="studio-panel" class="studio-panel" aria-labelledby="studio-title" hidden>
+          <h2 id="studio-title">问看板娘</h2>
+          <p class="studio-muted">能不能插一组？改期会影响什么？</p>
+          <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
+          <div class="studio-options" aria-label="可选时段"></div>
+          <p class="studio-status" role="status"></p>
+          <form class="studio-ask">
+            <input aria-label="问看板娘" placeholder="明天下午能插 45 分钟吗？" maxlength="160" required>
+            <button type="submit">查询</button>
+          </form>
+        </aside>
         <aside class="pending-panel" aria-labelledby="pending-title"><div class="section-title"><h2 id="pending-title">待排任务</h2><span id="pending-count" class="count-badge">0</span></div><div id="pending" class="task-grid"></div></aside>
       </div>
       <p id="revision" class="revision"></p>
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=public-board-20261018-r1"></script>
+  <script type="module" src="/board.js?v=studio-coordination-r1"></script>
 </body>
 </html>

@@ -86,7 +86,7 @@ function expectedOverrun(candidate, resource, stats, durationMs) {
     && (stat.reflectivity === null || stat.reflectivity === candidate.reflectivity));
 }
 
-function firstSlot(window, busy, durationMs, bufferMs, planningStart, planningEnd) {
+export function firstSlot(window, busy, durationMs, bufferMs, planningStart, planningEnd) {
   let start = Math.max(Date.parse(window.start), planningStart);
   const limit = Math.min(Date.parse(window.end), planningEnd);
   for (const interval of busy) {

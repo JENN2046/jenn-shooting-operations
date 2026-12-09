@@ -1,0 +1,13 @@
+.studio-panel[hidden], .studio-impact[hidden] { display: none !important; }
+.studio-panel { align-self: start; border: 1px solid var(--line, #e5dfd8); border-radius: 20px; background: #fffdfa; padding: 18px; min-width: 0; color: #24211f; }
+.studio-panel h2 { margin: 0; font-size: 1.07rem; }
+.studio-panel .studio-muted { margin: 7px 0 12px; color: #605b56; font-size: .9rem; line-height: 1.5; }
+.studio-thread { display: grid; gap: 8px; max-height: 250px; overflow-y: auto; overflow-wrap: anywhere; }
+.studio-thread p { margin: 0; padding: 8px 10px; background: #f4f0eb; border-radius: 11px; line-height: 1.5; font-size: .92rem; }
+.studio-thread p.studio-user { background: #ebe6e0; margin-inline-start: 12px; }
+.studio-panel p.studio-status { min-height: 1.25rem; color: #605b56; font-size: .86rem; }
+.studio-ask { display: flex; gap: 8px; align-items: stretch; }
+.studio-ask input { flex: 1; min-width: 0; width: 100%; padding: 10px; font-size: 1rem; border: 1px solid #b8b0a7; border-radius: 10px; background: #fff; }
+.studio-panel button, .studio-impact button { min-height: 44px; }
+.studio-options { display: grid; gap: 8px; margin-top: 8px; }
+.studio-options button[aria-pressed="true"] { outline: 2px solid #37302a; outline-offset: 1px; }
