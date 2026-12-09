@@ -260,6 +260,7 @@ export function createHttpApp({
   kioskOnline = null,
   scheduling = null,
   conversationBoundary = null,
+  kakaBoardRuntime = null,
   browserSessionRuntime = null,
   ownerField = null,
   publicBoardEnabled = false,
@@ -317,6 +318,12 @@ export function createHttpApp({
           ok: false,
           code: 'WRITE_ADMISSION_DISABLED',
         });
+      }
+
+      if(kakaBoardRuntime&&await kakaBoardRuntime.handle(request,response,url))return;
+      if(kakaBoardRuntime&&request.method==='GET'&&(!url.search||url.search==='?v=r1a')){
+        const view = new Map([['/kaka-board','kaka-board.html'],['/kaka-board.js','kaka-board.js'],['/kaka-board.css','kaka-board.css']]).get(url.pathname);
+        if(view)return serveStatic(response,view);
       }
 
       if (conversationBoundary && url.pathname.startsWith('/api/v2/agent/')) {

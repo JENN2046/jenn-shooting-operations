@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JSO · 我的拍摄订单</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/kaka-board.css?v=r1a">
+<script type="module" src="/kaka-board.js?v=r1a"></script>
+</head>
+<body>
+<main class="kaka-shell">
+<header><p class="kaka-eyebrow">JSO 摄影棚</p><h1>我的拍摄订单</h1><p id="access-status" role="status">正在验证订单访问…</p></header>
+<div class="kaka-layout" id="kaka-layout" hidden>
+<section class="kaka-panel" aria-labelledby="order-name">
+<p class="kaka-eyebrow">订单快查</p><h2 id="order-name">拍摄订单</h2>
+<p id="order-status"></p><ol id="order-sessions"></ol>
+<p id="order-preparation"></p><p class="kaka-meta" id="order-observed"></p>
+<button type="button" class="secondary-button" id="order-refresh">更新订单状态</button>
+</section>
+<section class="kaka-panel" aria-labelledby="kaka-title">
+<p class="kaka-eyebrow">拍摄对接</p><h2 id="kaka-title">问 JSO 看板娘</h2>
+<div id="kaka-history" role="log" aria-label="订单对话" aria-live="polite" tabindex="0"></div>
+<p id="kaka-status" role="status"></p>
+<form id="kaka-form"><label for="kaka-input">想了解什么？</label><textarea id="kaka-input" required maxlength="500" rows="2" placeholder="比如：我还需要准备什么？"></textarea><button id="kaka-send" type="submit">发送</button></form>
+</section>
+</div>
+</main>
+</body>
+</html>

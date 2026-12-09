@@ -1,3 +1,4 @@
+import {kakaBoardConfigDigest} from './kaka-board-startup-r1.mjs';
 import {browserSessionConfigDigest} from './browser-session-v1.mjs';
 import { createHash } from 'node:crypto';
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
@@ -99,6 +100,8 @@ export function runtimeConfigDigest(env = process.env, version = 4) {
   if (env.JSO_PUBLIC_BOARD === 'enabled') values.publicBoard = 'Jenn-scheduled-read-only-v1';
   if (version === 5) values.conversationComposition = 'native-vcp-conversation-v1';
   const browser=browserSessionConfigDigest(env);if(browser)values.browserSessions=browser;
+  const kaka=kakaBoardConfigDigest(env);
+  if(kaka){need(version===5,'KAKA_R5_REQUIRED');values.kakaBoard=kaka;}
   return digest(canonical(values));
 }
 export function validateCoreRecord(record, { now = Date.now() } = {}) {

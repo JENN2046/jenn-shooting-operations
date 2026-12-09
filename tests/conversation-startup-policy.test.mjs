@@ -1,6 +1,7 @@
 import test from 'node:test';
+import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
-import {readFileSync, rmSync, existsSync} from 'node:fs';
+import {readFileSync, rmSync, existsSync, mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -105,4 +106,37 @@ test('R5 certified boundary serves owner identity with unchanged grants and rest
  await new Promise(r=>app.server.close(r));console.log('R5_SAME_TARGET_BOUNDARY_OK');`;
  for(let i=0;i<2;i++){const child=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:30000});assert.equal(child.status,0,child.stderr);assert.match(child.stdout,/R5_SAME_TARGET_BOUNDARY_OK/);}
  }finally{f.close();}
+});
+
+test('Kaka opt-in is accepted only when pinned; prepared startup is still read-only',async()=>{
+ const f=await fixture();
+ const state=mkdtempSync(join(tmpdir(),'formal-kaka-state-'));
+ const keys={JSO_KAKA_BOARD_RUNTIME:'enabled',JSO_KAKA_BOARD_ORIGIN:'https://jso.synthetic.invalid',
+   JSO_KAKA_CORE_STORAGE_ID:'fake-core-for-startup',JSO_ORDER_CHAT_CORE_ORIGIN:'http://127.0.0.1:8881',JSO_ORDER_CHAT_KEY:'A'.repeat(43),JSO_ORDER_CHAT_AUTH_KEY:'B'.repeat(43),JSO_KAKA_STATE_DB:join(state,'access.sqlite')};
+ const prior=Object.fromEntries(Object.keys(keys).map(k=>[k,process.env[k]]));
+ try{
+   Object.assign(process.env,keys);
+   assert.throws(()=>f.server(),/CONFIG_CHANGED/);
+   f.record.policy.runtimeConfigSha256=f.m.runtimeConfigDigest(process.env,5);
+   f.install();
+   const prepared=f.server();
+   assert.equal(prepared.store.readOnly,true);
+   assert.equal(existsSync(keys.JSO_KAKA_STATE_DB),false);
+   prepared.store.close();
+   f.activate();
+   const active=f.server('enabled',{conversationBoundaryFactory:f.factory()});
+   await new Promise(r=>active.server.listen(0,'127.0.0.1',r));
+   try{
+     const origin='http://127.0.0.1:'+active.server.address().port;
+     assert.equal((await fetch(origin+'/healthz')).status,200);
+     assert.equal((await fetch(origin+'/kaka-board')).status,200);
+     assert.equal((await fetch(origin+'/api/v3/kaka/facts')).status,401);
+     assert.equal(existsSync(keys.JSO_KAKA_STATE_DB),true);
+   }finally{await active.shutdown();}
+   process.env.JSO_KAKA_CORE_STORAGE_ID='wrong-core';
+   assert.throws(()=>f.server('enabled',{conversationBoundaryFactory:f.factory()}),/CONFIG_CHANGED/);
+ }finally{
+   for(const [k,v] of Object.entries(prior))if(v===undefined)delete process.env[k];else process.env[k]=v;
+   f.close();rmSync(state,{recursive:true,force:true});
+ }
 });

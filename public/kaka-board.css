@@ -1,0 +1,20 @@
+.kaka-shell{margin:0 auto;padding:56px 24px 36px;max-width:1100px;color:#272420}
+body{background:#f1ebe4}
+.kaka-shell h1{margin:.18em 0;font-size:clamp(32px,5vw,52px)}
+.kaka-eyebrow,.kaka-meta{color:#6d645a;font-size:.84rem}
+.kaka-layout:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.kaka-panel{background:#fbf7ef;border:1px solid #e1d7cb;border-radius:22px;padding:24px;min-width:0}
+.kaka-panel h2{margin:.2em 0 .7em;font-size:25px}
+#order-sessions{padding-inline-start:1.4rem}
+#kaka-history{overflow:auto;min-height:144px;max-height:360px;padding:6px 0}
+.kaka-message{max-width:92%;padding:8px 11px;margin:6px 0;background:#efe8de;border-radius:11px;overflow-wrap:anywhere}
+.kaka-message[data-role=user]{margin-left:auto;background:#e7ded0}
+.kaka-message p{margin:3px 0;white-space:pre-wrap}
+.kaka-message img{display:block;max-width:min(148px,100%);max-height:136px;object-fit:contain}
+.kaka-meta,#kaka-status{min-height:1.4em}
+#kaka-form{display:grid;gap:7px}
+#kaka-form textarea{width:100%;box-sizing:border-box;border:1px solid #d4cabe;border-radius:9px;padding:9px;background:#fffdf8;color:inherit;font:inherit}
+#kaka-send{justify-self:end}
+@media(max-width:710px){
+ .kaka-shell{padding:27px 15px}.kaka-layout:not([hidden]){grid-template-columns:minmax(0,1fr);gap:14px}.kaka-panel{padding:18px}
+}

@@ -1,3 +1,4 @@
+import {kakaBoardConfig,openKakaBoardFromEnv} from './kaka-board-startup-r1.mjs';
 import {createBrowserSessionOptionsFromEnv,requireBrowserSessionRuntime,browserSessionConfigDigest} from './browser-session-v1.mjs';
 import {createOwnerFieldV1} from './owner-field-v1.mjs';
 import {assertConversationStartupBinding} from './conversation-runtime-v1.mjs';
@@ -206,6 +207,7 @@ export function createOperationsServer({
     requireKioskOnlineRuntimeV3(kioskOnlineRuntime);
     if(kioskAuthenticate!==undefined||kioskServiceBinding?.mode!=='DISABLED')throw new Error('KIOSK_V3_LEGACY_RUNTIME_CONFLICT');
   }
+  const kakaBoardEnabled=Boolean(kakaBoardConfig(process.env));
   if(browserSessionRuntime)requireBrowserSessionRuntime(browserSessionRuntime,process.env);
   const startup = assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   const coreAccepted = startup.reason === 'PROSPECTIVE_CORE_ACCEPTANCE';
@@ -277,9 +279,14 @@ export function createOperationsServer({
         clock: effectiveClock,
         allowedBriefHosts: schedulingAllowedBriefHosts,
       });
-  let boundary;
-  try { boundary = conversationBoundaryFactory?.({store,ownerAuthenticate:schedulingAuthenticate,clock:effectiveClock}); }
-  catch (error) { store.close(); throw error; }
+  let boundary,kakaBoardRuntime;
+  try {
+    boundary = conversationBoundaryFactory?.({store,ownerAuthenticate:schedulingAuthenticate,clock:effectiveClock});
+    if(kakaBoardEnabled&&!startup.prepared)kakaBoardRuntime=openKakaBoardFromEnv(process.env,{store,databasePath,clock:effectiveClock,authenticateOperator:request=>{
+      if(browserSessionRuntime?.hasCookie(request)){const guard=browserSessionRuntime.checkWrite(request);return guard.ok?guard.principal:null;}
+      return schedulingAuthenticate?.(request);
+    }});
+  } catch (error) { store.close(); throw error; }
   const app = createHttpApp({
     store,
     tokens,
@@ -287,6 +294,7 @@ export function createOperationsServer({
     kioskOnline,
     scheduling,
     conversationBoundary: boundary,
+    kakaBoardRuntime,
     browserSessionRuntime,
     ownerField:browserSessionRuntime?createOwnerFieldV1({store,runtime:browserSessionRuntime,clock:effectiveClock}):null,
     publicBoardEnabled,
@@ -296,7 +304,7 @@ export function createOperationsServer({
   const lifecycle=createDrainingHttpServer({handler:app,timeoutMs:shutdownTimeoutMs,
     onEvent:shutdownObserver,
     onDrain:()=>{if(cleanupTimer)clearInterval(cleanupTimer);},
-    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);store.close();},
+    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{store.close();}},
   });
   const server=lifecycle.server;
   cleanupTimer = !coreAccepted && cleanupIntervalMs > 0
