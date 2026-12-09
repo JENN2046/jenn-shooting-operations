@@ -111,12 +111,12 @@ body[data-public-board] .week-calendar{--board-hour:64px}
  body[data-public-board] .week-hours .week-hour-end{transform:translateY(-100%)}
 }
 @media(min-width:1181px){
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-summary{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-summary{
   display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
   align-content:center;align-items:center;column-gap:2px;
  }
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-name{grid-column:1/-1;grid-row:2}
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .status-badge{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{grid-column:1/-1;grid-row:2}
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .status-badge{
   display:inline-flex;grid-column:2;grid-row:1;line-height:1;font-size:8px;padding:0 3px;
  }
 }
@@ -144,17 +144,17 @@ body[data-public-board] .week-calendar{--board-hour:64px}
  body[data-public-board] .week-hours{font-size:12px}
  body[data-public-board] .week-session:not(.is-open){border-radius:7px;border-inline-start-width:3px}
  body[data-public-board] .week-session:not(.is-open)::before{display:none}
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-summary{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-summary{
   padding:1px 5px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
   align-content:center;align-items:center;column-gap:3px;row-gap:1px;
  }
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-name{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{
   grid-column:1/-1;grid-row:1;font-size:12px;line-height:1.08;text-overflow:ellipsis;white-space:nowrap;display:block;
  }
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-top{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-top{
   grid-column:1;grid-row:2;font-size:10px;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
  }
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .status-badge{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .status-badge{
   grid-column:2;grid-row:2;font-size:9px;line-height:1.08;padding:0 2px;
  }
  body[data-public-board] .week-session:not(.is-open).state-blocked{border-inline-start-color:#9b5042}
@@ -171,15 +171,15 @@ body[data-public-board] .week-calendar{--board-hour:64px}
 @media(min-width:1181px){
  body[data-public-board] .board-layout{column-gap:32px}
  body[data-public-board] .board-heading{max-width:calc(100% - 374px)}
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-name{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{
   font-size:clamp(13px,calc(11px + .16vw),14px);line-height:1.08
  }
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-top{
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-top{
   font-size:11px;line-height:1.05
  }
 }
 @media(min-width:1181px) and (max-height:850px){
- body[data-public-board] .week-session.compact-time-card:not(.overlap-session):not(.is-open) .session-name{font-size:13px}
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{font-size:13px}
 }
 
 /* Hover enlarges into a layered preview without resizing the calendar cell. */
@@ -791,7 +791,8 @@ body[data-public-board] :is(.session-float.reference-three,.session-editorial-di
 body[data-public-board] .session-float.reference-three{
  backdrop-filter:none;
 }
-body[data-public-board] .reference-three .visitor-bento-media .session-cover{
+body[data-public-board] .reference-three .visitor-card,
+body[data-public-board] .reference-three .visitor-card :is(.session-hero-mast,.visitor-bento,.visitor-bento-media,.session-cover){
  background:var(--editorial-paper);
 }
 
@@ -804,7 +805,7 @@ body[data-public-board] .session-ticket .session-summary{
 body[data-public-board] .session-ticket .session-summary:focus-visible{
  outline:2px solid #755139;outline-offset:-2px;
 }
-body[data-public-board] .week-session.session-ticket .session-summary{container-type:size}
+body[data-public-board] .week-session.session-ticket .session-summary{container-type:size;block-size:100%}
 body[data-public-board] .month-session.session-ticket .session-summary{min-height:37px}
 body[data-public-board] .agenda-session.session-ticket .session-summary{min-height:0}
 body[data-public-board] .session-ticket .session-summary .status-badge{display:none}
@@ -824,7 +825,7 @@ body[data-public-board] .session-ticket .ticket-type{
  grid-area:type;font-size:13px;line-height:18px;color:#61554d;text-align:center;
 }
 
-/* Apricot reference: the tint belongs to the card, with a dark round status mark. */
+/* Fixed Board V24: apricot / coral washes and read-only coal state glyphs. */
 body[data-public-board] .session-card.session-ticket{
  --wash:rgba(208,190,162,.46);--wash-halo:rgba(227,213,187,.48);--mark:#665b4b;
 }
@@ -851,7 +852,7 @@ body[data-public-board] .session-card.session-ticket:is(.week-session,.month-ses
    var(--wash-halo) 0%,color-mix(in srgb,var(--wash-halo) 62%,transparent) 45%,
    color-mix(in srgb,var(--wash-halo) 26%,transparent) 75%,transparent 100%);
  background-size:100% 100%;background-position:center;background-repeat:no-repeat;
- border-color:#ebe4d9;
+ border:1px solid #ebe4d9;
  border-radius:11px;
  box-shadow:inset 0 1px 0 #fff9,0 1px 2px #39291b14;
 }

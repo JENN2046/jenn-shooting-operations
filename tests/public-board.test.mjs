@@ -139,3 +139,17 @@ test('public board and images coexist with private administrator Cookie without 
   assert.equal((await call('/api/v3/session',{headers:{cookie}}).then(r=>r.json())).authenticated,true);
  }finally{await close(f);}
 });
+
+test('Board serves the neutral visitor heading and V24 styles without changing the workbench',async()=>{
+ const f=await publicFixture(),call=await wire(f);try{
+  const board=await call('/board').then(r=>r.text());
+  assert.match(board,/<title>拍摄排班<\/title>/u);
+  assert.match(board,/<a class="brand" href="\/board"><strong>拍摄排班<\/strong>/u);
+  assert.match(board,/id="studio-panel"/u);
+  const path=/href="(\/board-visitor\.css\?v=[^"]+)"/u.exec(board)?.[1];
+  assert.ok(path);
+  const css=await call(path);assert.equal(css.status,200);
+  assert.match(await css.text(),/--editorial-paper:#f6f4f1/u);
+  assert.match(await call('/manage/schedule').then(r=>r.text()),/id="owner-night-sky"/u);
+ }finally{await close(f);}
+});
