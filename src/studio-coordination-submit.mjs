@@ -140,7 +140,9 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
         if(!card){send(res,200,receipt);return true;}
         // The status card does not need order details, reason, private advice or Core metadata.
         const {kind,startsAt,duration,urgency}=JSON.parse(row.payload);
-        send(res,200,{...receipt,request:{kind,startsAt,duration,urgency}});return true;
+        // An identity-scoped intake row proves JSO received it, even when Core cannot confirm its own state.
+        const state=receipt.state==='delivery_unknown'?'intake_recorded':receipt.state;
+        send(res,200,{...receipt,state,request:{kind,startsAt,duration,urgency}});return true;
       }
       if(req.method!=='POST'||url.search||!['redeem','matter'].includes(action))throw fail(404,'NOT_FOUND');
       if(req.headers.origin!==origin)throw fail(403,'STUDIO_ORIGIN_REQUIRED');

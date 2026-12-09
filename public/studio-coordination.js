@@ -91,13 +91,14 @@ const stateCopy={
   reviewing:['申请已提交','工作室正在协调排期，你不用再操作。'],
   analyzed:['等待工作室确认','申请已提交，排期未变更。你不用再操作。'],
   needs_review:['工作室需要核对','这笔申请尚未确认排期，请勿重复提交。'],
+  intake_recorded:['JSO 已收到申请','暂时查不到后续处理进度。请勿重复提交；排期以看板为准。'],
   delivery_unknown:['回执待核对','暂不能确认这笔申请是否已收到。请查原回执，不要重复提交。'],
   decision_unknown:['排期回执待核对','暂不能确认排期是否已变更。请查原回执，不要重复提交。'],
   needs_repreview:['工作室需重新核对','这版方案没有采用。等工作室重新确认，你不用再操作。'],
   auth_required:['请核验身份后查看','当前无法核对这笔申请的归属。不会重新提交。'],
 };
-const uncertain=new Set(['loading','sending','delivery_unknown','decision_unknown','auth_required']);
-const pollable=new Set(['received','reviewing','analyzed','delivery_unknown','decision_unknown','needs_repreview']);
+const uncertain=new Set(['loading','sending','intake_recorded','delivery_unknown','decision_unknown','auth_required']);
+const pollable=new Set(['received','reviewing','analyzed','intake_recorded','delivery_unknown','decision_unknown','needs_repreview']);
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
 const kindLabel=kind=>kind==='move'?'改期':'插单';
 const fmtDate=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))?bj.format(new Date(s))+'（北京时间）':'';

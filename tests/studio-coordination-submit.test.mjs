@@ -53,10 +53,14 @@ test('colleague enrollment, consent, original-receipt-only recovery and default-
     const authorize=()=>fetch(origin+'/internal/studio-coordination/authorize',{
       method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify({requestId:request.requestId})});
     assert.equal((await authorize()).status,200);
+    const cardPath='matter?id='+request.requestId+'&view=card';
+    assert.deepEqual(await (await raw(cardPath,null,{cookie})).json(),{
+      ok:true,id:request.requestId,state:'intake_recorded',request:{
+        kind:request.kind,startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}});
+    assert.equal((await raw('matter?id='+randomUUID()+'&view=card',null,{cookie})).status,404);
     ready=true;
     const read=await raw('matter',request,{cookie});
     assert.deepEqual(await read.json(),{ok:true,id:request.requestId,state:'analyzed'});
-    const cardPath='matter?id='+request.requestId+'&view=card';
     const card=await raw(cardPath,null,{cookie});
     assert.deepEqual(await card.json(),{ok:true,id:request.requestId,state:'analyzed',request:{
       kind:request.kind,startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}});
