@@ -60,3 +60,65 @@
  .studio-owner-comparison div { display: grid; grid-template-columns: 4.4em minmax(0,1fr); align-items: baseline; gap: 3px 6px; }
  .studio-owner-comparison dd + dd { grid-column: 2; }
 }
+
+/* Shared visual direction with the visitor Board; no change to management controls. */
+@font-face{font-family:"Board XiHei";src:url("/board-fonts/xihei.ttf") format("truetype");font-display:swap}
+:root{
+  --work-ink:#29221f;--work-muted:#655952;--work-line:#d6ccc1;--work-paper:#f8f3ec;
+  --work-base:#e3ddd6;--work-well:#f0e9e0;--work-accent:#77523b;
+  color:var(--work-ink);background:var(--work-base);
+  font-family:"Board XiHei",system-ui,sans-serif;font-synthesis:weight
+}
+body{min-height:100vh;background:radial-gradient(ellipse at 0 100%,#e8c0cd48 0,transparent 52%),radial-gradient(ellipse at 80% 0,#edcbaa70 0,transparent 38%),var(--work-base)}
+body>header{align-items:center;gap:16px;padding:14px max(24px,calc((100vw - 1320px)/2));background:#f5eee6bb;border-color:var(--work-line)}
+body>header nav{display:flex;align-items:center;gap:4px}
+body>header a{color:var(--work-ink);text-decoration:none}
+body>header nav a{padding:9px 13px;border-radius:999px;white-space:nowrap}
+body>header nav a:is([aria-current],:hover){background:var(--work-well)}
+.manage-brand{font-size:clamp(1.05rem,2vw,1.32rem);font-weight:750}
+.manage-brand small{font-size:.72rem;margin-inline-start:8px;font-weight:500;white-space:nowrap}
+main{max-width:1368px;padding-inline:24px}
+section,#login{background:var(--work-paper);border:1px solid var(--work-line);border-radius:20px}
+#login{padding:20px}
+#workspace{background:none}
+a{color:var(--work-accent)}
+.muted,small,.daily-heading p{color:var(--work-muted)}
+button{background:#302923;border-color:#302923;border-radius:12px}
+button.secondary,#refresh,#logout{background:#f9f5ef;color:var(--work-ink);border-color:var(--work-line)}
+button.secondary:hover,#refresh:hover,#logout:hover{background:var(--work-well)}
+input,select,textarea{border-color:#b7a89c;border-radius:10px;color:var(--work-ink)}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--work-accent);outline-offset:3px}
+.daily-stat,.daily-grid article{background:var(--work-well);border-radius:14px}
+.daily-list li,.exception,.session{border-color:var(--work-line)}
+#message{border-color:#a78974}
+.studio-owner-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px}
+.studio-owner-heading h2{margin:0;font-size:clamp(22px,3vw,32px)}
+.studio-owner-heading p{color:var(--work-muted);margin:4px 0}
+.studio-owner-heading .studio-owner-eyebrow{font-size:13px}
+.studio-owner-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.studio-owner-layout:has(>#studio-owner-queue:not(:empty)):has(>#studio-owner-detail:not(:empty)){grid-template-columns:minmax(220px,.75fr) minmax(0,1.75fr)}
+#studio-owner-queue:not(:empty),#studio-owner-detail:not(:empty){background:#f5eee6;border:1px solid var(--work-line);border-radius:14px;padding:12px;min-width:0}
+#studio-owner-queue button{width:100%;margin:3px 0;text-align:start;white-space:normal}
+#studio-owner-queue button[aria-pressed="true"]{background:#e8ddd1;border-color:#aa8971;font-weight:700}
+#studio-owner-detail h3{margin-top:0}
+#studio-owner-detail .studio-owner-advice{background:#efe6dc}
+#studio-owner-detail .studio-owner-advice-scope{font-size:.87rem}
+#studio-owner-detail .studio-owner-confirm{background:#f7f2ea}
+#studio-owner-detail .studio-owner-applied{background:#eee7dc;border-inline-start:3px solid var(--work-accent);border-radius:8px;padding:10px 12px;font-weight:700}
+.studio-owner-comparison div{border-color:var(--work-line);background:#fffaf4}
+.studio-owner-comparison div:last-child{border-color:#aa8971;background:#efe3d6}
+.studio-owner-comparison :is(dt,dd+dd){color:var(--work-muted)}
+@media(max-width:760px){
+ body>header{padding:10px 16px;gap:6px}body>header nav a{padding:8px 8px;font-size:.8rem}
+ .manage-brand small{display:none}
+ main{padding-inline:16px}
+ .studio-owner-heading{display:block}
+ .studio-owner-layout:has(>#studio-owner-queue:not(:empty)):has(>#studio-owner-detail:not(:empty)){grid-template-columns:minmax(0,1fr)}
+ #studio-owner button{min-height:44px}
+}
+#studio-owner-detail form{grid-template-columns:minmax(0,1fr)}
+@media(max-width:600px){
+ .grid,.exception{grid-template-columns:minmax(0,1fr)}
+ label,fieldset,#studio-owner-detail form{min-width:0}
+ input,select,textarea{max-width:100%}
+}

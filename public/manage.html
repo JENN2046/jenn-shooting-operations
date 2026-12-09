@@ -1,6 +1,6 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作安排 · Jenn</title><link rel="stylesheet" href="/manage.css?v=studio-coordination-r1d"></head>
-<body><header><a href="/manage">Jenn 拍摄工作台</a><a href="/">拍摄看板</a><span>工作安排</span></header>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作安排 · Jenn</title><link rel="stylesheet" href="/manage.css?v=studio-coordination-r2"></head>
+<body><header><a class="manage-brand" href="/manage">Jenn 摄影棚 <small>工作室</small></a><nav aria-label="主导航"><a href="/board">拍摄看板</a><a href="/manage" aria-current="page">工作安排</a></nav></header>
 <main id="management-shell" data-authenticated="false"><div class="manage-intro"><h1>今日作业</h1><p class="muted">先看今天、当前拍摄和待处理事项。完整管理功能在下方。</p></div>
 <form id="login"><label>管理访问令牌<input id="token" type="password" autocomplete="off" required></label><button id="login-button">连接工作台</button><small id="login-policy">令牌只在当前页面内存中使用。</small></form>
 <p id="message" role="status" aria-live="polite"></p><section id="unknown" hidden><strong>上一次操作结果待核对</strong><p>暂不提交新操作，先读取原操作的结果。</p><button id="reconcile" type="button">核对结果</button></section>
@@ -15,11 +15,12 @@
 <small id="daily-observed">实际开拍与完成只采用已记录的执行事实。</small>
 </section>
 <section id="studio-owner" hidden aria-labelledby="studio-owner-title">
+  <div class="studio-owner-heading"><div><p class="studio-owner-eyebrow">工作室 · 排期协调</p>
   <h2 id="studio-owner-title">同事协调申请</h2>
-  <p>先看 Kaka 的建议，再核对 JSO 可执行的安排。确认前不会改排期。</p>
-  <button type="button" class="secondary" id="studio-owner-refresh">查看协调申请</button>
-  <ul id="studio-owner-queue" class="daily-list"></ul>
-  <div id="studio-owner-detail"></div>
+  <p>建议供参考。以 JSO 排程预览和正式回执为准，确认前不会改排期。</p></div>
+  <button type="button" class="secondary" id="studio-owner-refresh">查看协调申请</button></div>
+  <div class="studio-owner-layout"><ul id="studio-owner-queue" class="daily-list" aria-label="协调申请列表"></ul>
+  <div id="studio-owner-detail"></div></div>
   <p id="studio-owner-status" role="status"></p>
 </section>
 <section id="calendar-panel"><h2>工作日历</h2><p id="config-state"></p><form id="calendar-form">
@@ -118,4 +119,4 @@
     <div class="dialog-actions"><button id="complete-confirm" type="button" class="complete">确认完成</button><button id="complete-cancel" type="button" class="secondary">返回检查</button></div>
   </dialog>
 
-  </section></main><script type="module" src="/manage.js?v=studio-coordination-r1d"></script></body></html>
+  </section></main><script type="module" src="/manage.js?v=studio-coordination-r2"></script></body></html>

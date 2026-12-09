@@ -178,7 +178,7 @@ async function enableStudioOwner(){
  try{
   const profile=await (await fetch('/api/client-profile',{cache:'no-store'})).json();
   if(!profile.studioCoordinationDecision||identity!==state?.principal)return;
-  const {bindStudioOwner}=await import('./studio-owner.js?v=studio-coordination-r1d');
+  const {bindStudioOwner}=await import('./studio-owner.js?v=studio-coordination-r2');
   if(identity!==state?.principal)return;
   studioOwner=bindStudioOwner({api,work,local,refresh,orders:()=>state?.orderFacts||[],
     readyOrders:()=>state?.dailyOperations?.readyUnscheduledOrders||[]});studioOwner.enable();

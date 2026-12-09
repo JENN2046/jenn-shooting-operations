@@ -55,12 +55,17 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
     const m=r.matter;detail.replaceChildren();
     const advice=node('p',r.advice||'尚无正式建议，请稍后查回执。');advice.className='studio-owner-advice';
     const adviceFold=node('details');adviceFold.className='studio-owner-advice-fold';
-    adviceFold.append(node('summary','Kaka 的内部建议'),advice);
+    const scope=node('p','仅供参考，尤其是历史建议中的时间。以 JSO 预览和回执标注的北京时间为准。');
+    scope.className='muted studio-owner-advice-scope';
+    adviceFold.append(node('summary','Kaka 的内部建议'),scope,advice);
     detail.append(node('h3',kindLabel[m.kind]+' · '+m.submitter),
       node('p','期望 '+local(m.startsAt)+'（北京时间） · '+m.duration+' 分钟'+(m.urgency==='urgent'?' · 紧急':'')),node('p',m.reason));
     const lookup=button('查原回执',()=>run(()=>review(m.id,keepDraft)));lookup.className='secondary';
     detail.append(lookup);
-    if(r.state==='applied'){detail.append(node('p','JSO 已确认：'+windowLabel(r.decision)),adviceFold);return;}
+    if(r.state==='applied'){
+      const confirmed=node('p','JSO 已确认：'+windowLabel(r.decision));confirmed.className='studio-owner-applied';
+      detail.append(confirmed,adviceFold);return;
+    }
     if(r.state==='decision_unknown'||!r.advice){detail.append(adviceFold);return;}
     const form=node('form'),orderLabel=node('label','关联 JSO 工单');
     let order;
