@@ -39,3 +39,31 @@
 .studio-history-items { list-style: none; margin: 0; padding: 0; }
 .studio-history-item { width: 100%; min-height: 44px; text-align: left; white-space: normal; }
 .studio-history-item small { display: block; margin-top: 3px; }
+
+/* Keep the coordination panel in the same visual system as the visitor calendar. */
+body[data-public-board][data-studio-panel] .studio-panel {
+  background: var(--board-paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+body[data-public-board][data-studio-panel] .studio-panel :is(.studio-receipt,.studio-history,.studio-thread p) {
+  background: var(--board-tint);
+  border-color: var(--line);
+}
+body[data-public-board][data-studio-panel] .studio-panel :is(.studio-muted,.studio-receipt-context,.studio-handoff-status) {
+  color: var(--muted);
+}
+@media (min-width: 1181px) {
+  body[data-public-board][data-studio-panel] .board-layout {
+    grid-template-columns: minmax(0,1fr) minmax(300px,22%);
+  }
+  body[data-public-board][data-studio-panel] .studio-panel { align-self: stretch; }
+}
+@media (max-width: 760px) {
+  body[data-public-board][data-studio-panel] .studio-panel { margin-top: 16px; }
+}
+@media (max-width: 760px) {
+  body[data-public-board][data-studio-panel] .calendar-controls { flex-wrap: wrap; }
+  body[data-public-board][data-studio-panel] .calendar-controls .period-switch { white-space: nowrap; }
+  body[data-public-board][data-studio-panel] #studio-jump { order: 1; flex: 1 0 100%; white-space: nowrap; }
+}

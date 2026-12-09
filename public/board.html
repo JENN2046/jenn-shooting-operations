@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1f">
+  <link rel="stylesheet" href="/board-visitor.css?v=board-coordination-r2">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r2">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -37,7 +38,7 @@
           <div class="calendar-footnote"><span id="period-summary"></span><span class="legend"><i class="legend-print"></i>平面<i class="legend-video"></i>视频</span></div>
         </div>
         <aside id="studio-panel" class="studio-panel" aria-labelledby="studio-title" hidden>
-          <h2 id="studio-title">问看板娘</h2>
+          <h2 id="studio-title" tabindex="-1">问看板娘</h2>
           <div class="studio-discovery">
           <p class="studio-muted">能不能插一组？改期会影响什么？</p>
           <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
@@ -102,6 +103,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=studio-coordination-r1f"></script>
+  <script type="module" src="/board.js?v=board-coordination-r2"></script>
 </body>
 </html>

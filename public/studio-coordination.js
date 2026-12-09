@@ -26,7 +26,11 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   const input=panel.querySelector('input'), submit=form.querySelector('button');
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
-  jump?.addEventListener('click',()=>input.focus());
+  jump?.addEventListener('click',()=>{
+    panel.scrollIntoView?.({block:'nearest'});
+    if(!panel.querySelector('.studio-discovery').hidden)input.focus();
+    else panel.querySelector('h2').focus();
+  });
   let context={},epoch=0,controller;
   const wipeEstimate=()=>{epoch++;controller?.abort();context={};log.replaceChildren();options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;};
   const handoff=bindHandoff(panel,wipeEstimate);
