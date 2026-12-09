@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1d">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1f">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -50,6 +50,14 @@
           </div>
           <section class="studio-handoff" hidden>
             <button class="secondary-button studio-new" type="button">申请插单或改期</button>
+            <button class="secondary-button studio-history-open" type="button">我的申请</button>
+            <section class="studio-history" aria-labelledby="studio-history-title" hidden>
+              <h3 id="studio-history-title" tabindex="-1">我的申请</h3>
+              <p class="studio-history-status" role="status"></p>
+              <ul class="studio-history-items"></ul>
+              <button class="secondary-button studio-history-more" type="button" hidden>更早的申请</button>
+              <button class="secondary-button studio-history-back" type="button">返回看板</button>
+            </section>
             <form class="studio-draft" hidden>
               <h3>协调申请</h3>
               <p>只提交给工作室协调，不会修改排期。</p>
@@ -70,6 +78,7 @@
                 <button type="submit">验证身份</button>
               </form>
               <button class="secondary-button studio-edit" type="button">返回修改</button>
+              <button class="secondary-button studio-history-cancel" type="button" hidden>返回看板</button>
               <button class="studio-send" type="button" hidden>确认提交协调</button>
             </section>
             <p class="studio-draft-status" role="status"></p>
@@ -93,6 +102,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=studio-coordination-r1e"></script>
+  <script type="module" src="/board.js?v=studio-coordination-r1f"></script>
 </body>
 </html>

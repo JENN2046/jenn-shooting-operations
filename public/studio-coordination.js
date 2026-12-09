@@ -111,21 +111,30 @@ function bindHandoff(panel,wipeEstimate) {
   const open=$('new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
   const edit=$('edit'),cancel=$('cancel'),submit=$('send'),lookup=$('lookup'),draftStatus=$('draft-status');
   const card=$('receipt'),cardState=$('receipt-state'),cardContext=$('receipt-context'),cardNote=$('handoff-status');
+  const history=$('history'),historyOpen=$('history-open'),historyStatus=$('history-status'),historyItems=$('history-items');
+  const historyMore=$('history-more'),historyBack=$('history-back'),historyCancel=$('history-cancel');
   const base='/api/v3/studio-coordination/';
   const storageKey='jso.studio.lastConfirmed';
-  let enabled=false,generation=0,selected,pending,confirmedId,mode='discover',checking=false,posting=false,timer=null,remaining=0,lastState;
+  let enabled=false,generation=0,selected,pending,confirmedId,viewId,historyEpoch=0,historyNext,mode='discover',checking=false,posting=false,timer=null,remaining=0,lastState;
   try{const saved=sessionStorage.getItem(storageKey);if(validId(saved))confirmedId=saved;}catch{}
 
+  function clearHistory(){
+    historyEpoch++;historyNext=null;historyItems.replaceChildren();historyStatus.textContent='';historyMore.hidden=true;
+  }
   function show(modeNext){
+    if(mode==='history'&&modeNext!=='history')clearHistory();
     mode=modeNext;discovery.hidden=enabled&&mode!=='discover';
-    open.hidden=mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=mode!=='confirm'&&mode!=='reauth';
+    open.hidden=mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=!['confirm','reauth','history-auth'].includes(mode);
     card.hidden=mode!=='tracking';
-    edit.hidden=mode==='reauth';
+    edit.hidden=mode!=='confirm';
+    history.hidden=mode!=='history';
+    historyCancel.hidden=mode!=='history-auth';
+    historyOpen.hidden=mode!=='discover';
     if(mode!=='tracking')stopPolling();
     if(mode==='discover')draftStatus.textContent='';
   }
   function keep(id){
-    confirmedId=id;
+    confirmedId=viewId=id;
     try{if(id)sessionStorage.setItem(storageKey,id);else sessionStorage.removeItem(storageKey);}catch{}
   }
   function resetSelection(){selected=null;open.textContent='申请插单或改期';}
@@ -157,6 +166,7 @@ function bindHandoff(panel,wipeEstimate) {
     lookup.hidden=['loading','sending'].includes(state);
     lookup.textContent=state==='auth_required'?'核验身份查看':'查这笔申请的回执';
     other.hidden=uncertain.has(state)||!state;
+    historyOpen.hidden=mode!=='tracking'||other.hidden;
   }
   function track(r,fresh=false){
     if(fresh)remaining=6;
@@ -170,10 +180,10 @@ function bindHandoff(panel,wipeEstimate) {
     return data;
   }
   async function lookupOriginal(){
-    if(!confirmedId||checking||posting||!enabled||mode!=='tracking')return;
+    if(!viewId||checking||posting||!enabled||mode!=='tracking')return;
     checking=true;lookup.disabled=true;
-    const id=confirmedId,gen=generation;
-    const current=()=>gen===generation&&confirmedId===id&&mode==='tracking'&&enabled;
+    const id=viewId,gen=generation;
+    const current=()=>gen===generation&&viewId===id&&mode==='tracking'&&enabled;
     try{
       const r=await call('matter?id='+encodeURIComponent(id)+'&view=card');
       if(current())cardUpdate(r);
@@ -181,10 +191,50 @@ function bindHandoff(panel,wipeEstimate) {
       if(current())cardUpdate({state:e.status===401?'auth_required':'delivery_unknown'});
     }finally{
       checking=false;lookup.disabled=false;
-      if(gen!==generation&&enabled&&mode==='tracking'&&lastState==='loading')void lookupOriginal();
+      if(enabled&&mode==='tracking'&&lastState==='loading'&&(gen!==generation||id!==viewId))void lookupOriginal();
       else schedule();
     }
   }
+  async function loadHistory(before=null){
+    if(!before)clearHistory();
+    const gen=++historyEpoch;
+    show('history');draftStatus.textContent='';historyStatus.textContent='正在查找你的申请…';historyMore.hidden=true;
+    try{
+      const r=await call('matters'+(before?'?before='+encodeURIComponent(before):''));
+      if(gen!==historyEpoch||!enabled||mode!=='history')return;
+      for(const item of r.items){
+        const line=node('li'),button=node('button');
+        button.type='button';button.className='secondary-button studio-history-item';
+        button.append(node('span',kindLabel(item.kind)+' · '+item.duration+' 分钟'+(item.urgency==='urgent'?' · 紧急':'')),
+          node('small','期望 '+fmtDate(item.startsAt)+' · 尾号 '+item.id.slice(-8)));
+        button.addEventListener('click',()=>{
+          viewId=item.id;track({state:'loading'},true);cardState.tabIndex=-1;cardState.focus();void lookupOriginal();
+        });
+        line.append(button);historyItems.append(line);
+      }
+      historyNext=r.next;historyMore.hidden=!historyNext;
+      historyStatus.textContent=historyItems.childElementCount?'选一笔查看原回执和已确认时间。':'你还没有提交过协调申请。';
+    }catch(e){
+      if(gen!==historyEpoch||!enabled||mode!=='history')return;
+      if(e.status===401){
+        verify.reset();show('history-auth');verify.hidden=false;submit.hidden=true;
+        summary.textContent='核验同事身份后，只查看你自己的申请，不会重新提交。';
+        verify.elements.code.focus();
+      }else{
+        historyStatus.textContent='暂时查不到。可返回看板，再打开「我的申请」。';
+      }
+    }
+  }
+  historyOpen.addEventListener('click',()=>{
+    if(posting)return;
+    void loadHistory();history.querySelector('h3').focus();
+  });
+  historyMore.addEventListener('click',()=>{if(historyNext)void loadHistory(historyNext);});
+  function exitHistory(){
+    verify.reset();draftStatus.textContent='';show('discover');historyOpen.focus();
+  }
+  historyBack.addEventListener('click',exitHistory);
+  historyCancel.addEventListener('click',exitHistory);
   function showVerify(asLookup=false,notice){
     verify.hidden=false;submit.hidden=true;
     if(asLookup){show('reauth');summary.textContent='验证后只查原回执，不会提交新申请。';}
@@ -204,7 +254,7 @@ function bindHandoff(panel,wipeEstimate) {
   other.addEventListener('click',()=>{draft.reset();resetSelection();openDraft(false);});
   cancel.addEventListener('click',()=>{
     draft.reset();pending=null;
-    if(confirmedId){track({state:'loading'},true);void lookupOriginal();}
+    if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
     else{show('discover');open.focus();}
   });
   draft.addEventListener('submit',async e=>{
@@ -234,7 +284,8 @@ function bindHandoff(panel,wipeEstimate) {
       const r=await call('redeem',{code:verify.elements.code.value.trim()});
       verify.reset();verify.hidden=true;
       if(current!==mode||!enabled)return;
-      if(current==='reauth'){draftStatus.textContent='';track({state:'loading'},true);void lookupOriginal();}
+      if(current==='history-auth'){void loadHistory();}
+      else if(current==='reauth'){draftStatus.textContent='';track({state:'loading'},true);void lookupOriginal();}
       else if(pending){submit.hidden=false;submit.focus();draftStatus.textContent='以 '+r.label+' 的身份提交。';}
     }catch{if(current===mode)draftStatus.textContent='验证码不正确、已使用或过期。这次没有发送新申请。';}
     finally{control.disabled=false;}
@@ -282,7 +333,7 @@ function bindHandoff(panel,wipeEstimate) {
     wrap.hidden=!on;
     if(enabled===on)return;enabled=on;generation++;
     if(!on){stopPolling();pending=null;draft.reset();verify.reset();cardUpdate({state:'loading'});show('discover');return;}
-    if(confirmedId){track({state:'loading'},true);void lookupOriginal();}
+    if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
     else show('discover');
   }};
 }

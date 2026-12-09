@@ -23,7 +23,7 @@ let studioEnabled=false,studio=null,studioImpact=null;
 async function setStudioEnabled(enabled,epoch,submission){
   studioEnabled=enabled;
   if(enabled&&!studio){
-    const module=await import('./studio-coordination.js?v=studio-r1e');
+    const module=await import('./studio-coordination.js?v=studio-r1f');
     if(epoch!==authEpoch)return;
     studio=module.bindStudioPanel({getDate:()=>beijingParts(new Date()).date});
     studioImpact=module.addStudioImpact;

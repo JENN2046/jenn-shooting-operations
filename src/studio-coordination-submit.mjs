@@ -55,7 +55,8 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     CREATE TABLE IF NOT EXISTS studio_invite(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS studio_session(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
     CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
-      payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;`);
+      payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
   const validOrder=(subject,orderId)=>orderId===null||mayUseOrder(subject,orderId)===true&&
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
   const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder}):null;
@@ -123,12 +124,26 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
       }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_AUTHORITY_UNAVAILABLE'});}
       return true;
     }
-    if(!url.pathname.startsWith(root+'/')||!['colleague','redeem','matter'].includes(action))return false;
+    if(!url.pathname.startsWith(root+'/')||!['colleague','redeem','matter','matters'].includes(action))return false;
     try{
       if(req.method==='GET'&&action==='colleague'&&!url.search){
         try{const value=needSession(req);send(res,200,{ok:true,verified:true,label:value.label});}
         catch{send(res,200,{ok:true,verified:false});}
         return true;
+      }
+      if(req.method==='GET'&&action==='matters'){
+        const {subject}=needSession(req),q=url.searchParams,before=q.get('before');
+        if(q.size!==(before===null?0:1)||before!==null&&!uuid.test(before))throw fail(400,'STUDIO_INPUT_INVALID');
+        const cursor=before===null?null:db.prepare('SELECT created,id FROM studio_matter WHERE subject=? AND id=?').get(subject,before);
+        if(before!==null&&!cursor)throw fail(404,'STUDIO_MATTER_NOT_FOUND');
+        const rows=cursor
+          ?db.prepare('SELECT id,payload FROM studio_matter WHERE subject=? AND (created,id)<(?,?) ORDER BY created DESC,id DESC LIMIT 21').all(subject,cursor.created,cursor.id)
+          :db.prepare('SELECT id,payload FROM studio_matter WHERE subject=? ORDER BY created DESC,id DESC LIMIT 21').all(subject);
+        const items=rows.slice(0,20).map(row=>{
+          const {kind,startsAt,duration,urgency}=JSON.parse(row.payload);
+          return {id:row.id,kind,startsAt,duration,urgency};
+        });
+        send(res,200,{ok:true,items,next:rows.length>20?items.at(-1).id:null});return true;
       }
       if(req.method==='GET'&&action==='matter'){
         const identity=needSession(req),requestId=url.searchParams.get('id');

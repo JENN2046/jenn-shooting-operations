@@ -225,6 +225,24 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           assert.ok(await boardPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
           if(capture&&!insertion)await panel.screenshot({path:join(capture,'手机-已确认.png'),animations:'disabled'});
           if(!insertion)assert.equal(postCount,1);
+          const reopened=await browser.newContext({viewport});
+          try{
+            const fresh=await reopened.newPage();
+            fresh.on('pageerror',e=>errors.push(e.message));
+            let reopenedSubmissions=0;
+            fresh.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/studio-coordination/matter'))reopenedSubmissions++;});
+            await fresh.goto(origin+'/board');
+            assert.equal(await fresh.evaluate(()=>sessionStorage.getItem('jso.studio.lastConfirmed')),null);
+            await fresh.getByRole('button',{name:'我的申请',exact:true}).click();
+            await fresh.getByText('核验同事身份后，只查看你自己的申请，不会重新提交。').waitFor();
+            assert.equal(await fresh.locator('.studio-history-item').count(),0);
+            await fresh.getByLabel('同事验证码').fill(inv('alice'));
+            await fresh.getByRole('button',{name:'验证身份',exact:true}).click();
+            await fresh.getByRole('button',{name:new RegExp(m.requestId.slice(-8))}).click();
+            await fresh.getByText('排期已确认',{exact:true}).waitFor();
+            assert.equal(await fresh.locator('.studio-handoff-status').textContent(),await panel.locator('.studio-handoff-status').textContent());
+            assert.equal(reopenedSubmissions,0);
+          }finally{await reopened.close();}
           await publicBrowser.close();
           assert.deepEqual(errors,[]);
           await chrome.close();
