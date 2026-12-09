@@ -443,6 +443,11 @@
       "invariant": "Native Board Agent order access is invite-scoped, revocable, read-only and opt-in."
     },
     {
+      "file": "studio-coordination-decision.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Explicit owner confirms a specific native scheduling preview, with stale/unknown recovery and own-only committed receipt"
+    },
+    {
       "file": "studio-coordination-submit.test.mjs",
       "lanes": ["current"],
       "invariant": "Verified colleague consent, own matter receipt, active order authorization and no retry of unconfirmed dispatch"

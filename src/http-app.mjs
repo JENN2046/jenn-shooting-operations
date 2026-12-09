@@ -26,6 +26,7 @@ const STATIC = new Map([
   ['/references.js', 'references.js'],
   ['/board-model.js', 'board-model.js'],
   ['/manage.js', 'manage.js'],
+  ['/studio-owner.js','studio-owner.js'],
   ['/browser-session.js','browser-session.js'],
   ['/manage.css', 'manage.css'],
   ['/submit', 'submit.html'],
@@ -342,7 +343,7 @@ export function createHttpApp({
       }
 
       const schema12=Boolean(store.db?.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get());
-      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true}:{})}:{})}:{})});
+      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true,...(studioCoordinationRuntime.decisionsEnabled?{studioCoordinationDecision:true}:{})}:{})}:{})}:{})});
       if(schema12&&request.method==='GET'&&url.pathname==='/kiosk'&&kioskOnline)return serveStatic(response,'kiosk-online-v3.html');
       if(schema12&&request.method==='GET'&&['/submit','/submit/print','/submit/video','/kiosk'].includes(url.pathname))return serveStatic(response,'unavailable.html');
       if (request.method === 'GET' && STATIC.has(url.pathname)) {
@@ -539,7 +540,18 @@ export function createHttpApp({
       }
 
       if(studioCoordinationEnabled&&studioCoordinationRuntime&&publicBoardEnabled&&schema12&&
-        await studioCoordinationRuntime.handle(request,response,url))return;
+        await studioCoordinationRuntime.handle(request,response,url,{
+          agent:scheduling?.agentService,
+          authenticateOwner:async req=>(await authenticateScheduling(scheduling,req)).principal,
+          isCurrentOwner:(principal,write)=>{
+            if(admission.isDisabled()&&write)return false;
+            if(!browserSessionRuntime?.hasCookie(request))return true;
+            if(write){const guard=browserSessionRuntime.checkWrite(request);
+              return guard.ok&&guard.sid===cookieWriteGuard?.sid&&guard.principal.subjectId===principal.subjectId;}
+            const live=browserSessionRuntime.authenticate(request);
+            return live?.subjectId===principal.subjectId&&live?.role===principal.role;
+          }
+        }))return;
 
       if(url.pathname.startsWith('/api/v3/studio-coordination/')){
         if(!studioCoordinationEnabled||!publicBoardEnabled||!schema12)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});

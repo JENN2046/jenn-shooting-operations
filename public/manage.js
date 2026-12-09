@@ -5,6 +5,7 @@ const $=s=>document.querySelector(s);
 let dayPreview=null,editingOrder=null,pageDraftDirty=false;
 const dailyExpanded={attention:false,ready:false};let dailySnapshot=null;
 let token='',state=null,preview=null,published=null,publishedBinding=null,editing=null,proposal=null,busy=false;
+let studioOwner;
 let pending=null;try{pending=JSON.parse(sessionStorage.getItem('jso.pending.operation')||'null');}catch{}
 const messages={DYNAMIC_PLAN_SAME_DATE_ONLY:'计划调整须保持在场次原日期内，开始时间必须晚于现在；跨日期请使用拍摄改期。',DYNAMIC_FORECAST_NOT_CURRENT:'需要已有的正在拍摄或受阻执行记录；未确认的实际状态不能当作已知。',DYNAMIC_OCCUPANCY_UNKNOWN:'已有占用信息不完整，请先核对。',DYNAMIC_PREVIEW_CHANGED:'现场、安排或配置已变化，请重新预览。',DYNAMIC_TODAY_ONLY:'仅支持北京时间当天，结束时间必须晚于现在。',DYNAMIC_UNRESOLVED:'存在未解决项，整批未保存。',FORBIDDEN:'没有这个资源的操作权限。',WRITE_ADMISSION_DISABLED:'当前处于禁写状态，不能保存。',CALENDAR_HAS_CONFLICTS:'新规则与已排场次冲突，请先改期。',SCHEDULING_REVISION_CONFLICT:'安排已被其他操作更新，请刷新并重新核对。',RESCHEDULE_REVISION_CONFLICT:'安排已变化，请刷新后重新核对。',SCHEDULING_RESOURCE_OVERLAP_OR_UNKNOWN:'与已有拍摄或缓冲冲突，或存在尚未确定的占用。',PAST_CALENDAR_CHANGE_FORBIDDEN:'历史工作规则需要保留，请选择今天或以后的生效日。',SCHEDULING_QUIESCENCE_HELD:'维护操作正在持锁，暂不能修改。',OPERATION_NOT_FOUND:'暂未找到回执，不能据此认定未提交。请保持待核对状态。',CONFIG_SCHEMA_TRANSITION_REQUIRES_REVIEW:'已有旧版日历需要单独迁移，页面暂不直接转换。'};
 function say(text){$('#message').textContent=text;}
@@ -167,7 +168,22 @@ function render(){
 }
 // All user times are explicit Asia/Shanghai; host timezone is irrelevant.
 function local(iso){if(!iso||!Number.isFinite(Date.parse(iso)))return '时间待核对';const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso)).map(v=>[v.type,v.value]));return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;}
-async function refresh(){state=await api('/api/v3/business/state');pageDraftDirty=false;automaticDisplayed=state.revisions;clearReferenceImages();render();$('#auto-sync-state').textContent='排班已更新。';}
+async function refresh(){state=await api('/api/v3/business/state');pageDraftDirty=false;automaticDisplayed=state.revisions;clearReferenceImages();render();void enableStudioOwner();$('#auto-sync-state').textContent='排班已更新。';}
+async function enableStudioOwner(){
+ const identity=state?.principal;
+ if(!identity||identity.role!=='administrator'||!identity.resourceIds.includes('Jenn')){
+  studioOwner?.clear();return;
+ }
+ if(studioOwner){studioOwner.enable();return;}
+ try{
+  const profile=await (await fetch('/api/client-profile',{cache:'no-store'})).json();
+  if(!profile.studioCoordinationDecision||identity!==state?.principal)return;
+  const {bindStudioOwner}=await import('./studio-owner.js?v=studio-coordination-r1c');
+  if(identity!==state?.principal)return;
+  studioOwner=bindStudioOwner({api,work,local,refresh,orders:()=>state?.orderFacts||[],
+    readyOrders:()=>state?.dailyOperations?.readyUnscheduledOrders||[]});studioOwner.enable();
+ }catch{/* optional isolated feature; ordinary management is unaffected */}
+}
 function previewBinding(){return {expectedProjectionRevision:state.revisions?.projectionRevision,baseConfigDigest:active()?.configDigest??null};}
 function buildConfig(){const config=draftBase();if(![2,3].includes(config.schemaVersion))throw new Error('旧版日历需要迁移后再编辑。');const cal=config.resourceCalendars[0],effectiveFrom=$('#effective').value;
  if(effectiveFrom<state.businessToday)throw new Error('请选择今天或以后的生效日期。');
@@ -182,7 +198,7 @@ function buildConfig(){const config=draftBase();if(![2,3].includes(config.schema
 function syncSaturday(){$('#anchor-label').hidden=$('#saturday').value!=='alternating';$('#anchor').required=$('#saturday').value==='alternating';}
 $('#saturday').addEventListener('change',syncSaturday);
 $('#login').addEventListener('submit',e=>{e.preventDefault();work(async()=>{const entered=$('#token').value;$('#token').value='';await browserSession.init();if(browserSession.enabled){await browserSession.login(entered);token='';}else token=entered;await refresh();say('已读取工作安排。');});});
-$('#logout').addEventListener('click',async()=>{const confirmed=!browserSession.enabled||await browserSession.logout();token='';state=null;clearDailyView();clearReferenceImages();$('#order-list').replaceChildren();if(!pending)resetOrderForm();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);say(confirmed?'已退出。未确认操作和现场队列仍保留。':'本机已锁定；服务端退出待联网确认。现场队列仍保留。');});
+$('#logout').addEventListener('click',async()=>{const confirmed=!browserSession.enabled||await browserSession.logout();token='';state=null;studioOwner?.clear();clearDailyView();clearReferenceImages();$('#order-list').replaceChildren();if(!pending)resetOrderForm();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);say(confirmed?'已退出。未确认操作和现场队列仍保留。':'本机已锁定；服务端退出待联网确认。现场队列仍保留。');});
 $('#refresh').addEventListener('click',()=>work(refresh));
 $('#register').addEventListener('click',()=>work(async()=>{if(!state.revisions)throw new Error('尚未建立初始化控制记录，不能在页面自动初始化。');await mutation('/api/v3/business/resources',{operationId:newId('RESOURCE'),expectedScheduleRevision:state.revisions.scheduleRevision,expectedProjectionRevision:state.revisions.projectionRevision,resource:state.initialResource});await refresh();say('已登记一个摄影师资源。');}));
 $('#add-exception').addEventListener('click',()=>{pageDraftDirty=true;exceptionRow();invalidate();});$('#calendar-form').addEventListener('input',invalidate);
@@ -340,6 +356,6 @@ function showView(field){
 $('#view-manage').addEventListener('click',()=>showView(false));
 $('#view-field').addEventListener('click',()=>{if(pending||busy){say('请先核对当前管理操作。');return;}showView(true);});
 if(typeof window!=='undefined')window.addEventListener('jso-session-changed',()=>{
- if(browserSession.enabled&&!browserSession.authenticated){clearReferenceImages();state=null;clearDailyView();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);}
+ if(browserSession.enabled&&!browserSession.authenticated){clearReferenceImages();state=null;studioOwner?.clear();clearDailyView();$('#workspace').hidden=true;$('#login').hidden=false;$('#view-switch').hidden=true;showView(false);}
 });
 if(typeof window!=='undefined')(async()=>{try{await browserSession.init();if(browserSession.enabled){$('#login-policy').textContent='凭据仅用于换取安全会话，不保存在浏览器存储中。会话过期或服务重启后需重新登录；本人现场原记录保留。';await import('./kiosk-online-v3.js?v=jso-session-field-20261018-r1');if(browserSession.authenticated){await refresh();$('#view-switch').hidden=false;showView(location.hash==='#field');}}}catch{say('会话暂未恢复，请联网后重新登录；未确认记录仍保留。');}})();

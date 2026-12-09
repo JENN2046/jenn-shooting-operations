@@ -17,6 +17,9 @@
 - 隔离入口：现有 `createHttpApp` 注入 `studioCoordinationEnabled`、`studioCoordinationRuntime`；默认关闭。Core 同样默认关闭。真实同事身份来源和订单权限绑定、内部网络与正式渠道需要上线前联验。未部署、未对外开放。
 - 验证：JSO `node --test tests/studio-coordination-{read,submit}.test.mjs`；在 VCP 仓库用 Node 24 执行 `JSO_TEST_ROOT=<JSO工作树> JSO_PLAYWRIGHT_MODULE=<playwright/index.mjs> node --test --test-force-exit tests/native/core-studio-coordination.test.cjs`。测试启动同一隔离 Core、真实 JSO HTTP 和本地合成 Provider；Playwright 走 Chrome 394×734、1920×1080。
 
-## C · 接回现有最终决策
-- JSO 记录最新可确认提案、对应排程版本及最终业务回执。Jenn 确认的对应版本仍有效才允许执行；过期重算并重新确认。看板娘只反馈业务状态，不返回 Kaka 完整内部回复。
-- C 段的正式执行确认与旧版本冲突还未验收。生产及真实 Provider 均未动，不绕过现役 Core 的既有未结清操作。
+## C · 隔离决策闭环
+- 工作台的「同事协调申请」只对已获 Jenn 资源管理权限的现有管理员显示。服务端通过窄入口读取这笔 Work 的 Kaka 正式建议；不读取整条话题，不给同行回传建议正文，建议文本也不参与执行。
+- 改期只接受这笔申请关联工单唯一的既有场次，保留其原时长，沿用 `proposeReschedule → reschedule`。新插单先关联已就绪的真实 JSO 工单，复用 `generateProposal → adoptProposal`，只选这一单，不擅自建工单、不自动采用同批其他安排。两路都展示原/拟安排和实际缓冲。
+- 人工确认绑定一次预览、操作者、排程/投影版本和原生预览的配置/指纹。发现变化、撤权、工单关闭或硬排程冲突即停止，重新预览后还须再确认；不会因 Kaka 回答或页面刷新自动改动。
+- 决策先预留原操作号；随后只调用一次原生执行。请求超时、断线或中途无法确定结果只能读原回执。校验正式回执后才给提报人显示「工作室已确认」和该次时间；没有回执提示待核对，不能替代实时日历。
+- 通过 `enableDecisions: true` 在既有隔离 Runtime 上启用；默认关闭。验证：`node --test tests/studio-coordination-decision.test.mjs`，带 `JSO_PLAYWRIGHT_MODULE` 可一并跑 Chrome 桌面、手机视口；VCP 侧 B/C 配对测试使用真实原生 Work + 本地合成 Provider。禁止把本地验证当作正式身份绑定、真实模型联验或上线许可。

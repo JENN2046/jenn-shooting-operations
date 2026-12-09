@@ -99,8 +99,13 @@ function bindHandoff(panel) {
     reviewing:'Kaka 正在协调。排期未变更。',
     analyzed:'Kaka 已给工作室建议，等工作室决定。排期未变更。',
     needs_review:'这笔协调需要工作室处理。排期未变更。',
-    delivery_unknown:'申请回执暂未确认。请查原回执，不要重复提交。'
+    delivery_unknown:'申请回执暂未确认。请查原回执，不要重复提交。',
+    decision_unknown:'工作室的确认回执待核对，暂不能确定是否已改排期。',
+    needs_repreview:'这版方案未采用，需要工作室重新核对。'
   };
+  const receiptText=r=>r.state==='applied'&&r.decision?.start?
+    '工作室已确认：'+bj.format(new Date(r.decision.start))+'–'+hour.format(new Date(r.decision.end))+'（北京时间）。这是该次确认回执，实时安排以工作室排期为准。':
+    ownText[r.state]||ownText.delivery_unknown;
   async function call(path,body){
     const res=await fetch(base+path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(11000),
       ...(body&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})});
@@ -163,7 +168,7 @@ function bindHandoff(panel) {
     try{
       const r=await call('matter',{...pending,requestId:id,confirmed:true});
       confirm.hidden=true;pending=null;operationId=undefined;draft.reset();
-      out.textContent=ownText[r.state]||ownText.delivery_unknown;
+      out.textContent=receiptText(r);
     }catch(e){
       if(e.status===401){
         if(e.code==='STUDIO_RECEIPT_REAUTH'){
@@ -183,7 +188,7 @@ function bindHandoff(panel) {
   });
   lookup.addEventListener('click',async ()=>{
     if(!confirmedId)return;lookup.disabled=true;
-    try{const r=await call('matter?id='+encodeURIComponent(confirmedId));out.textContent=ownText[r.state]||ownText.delivery_unknown;}
+    try{const r=await call('matter?id='+encodeURIComponent(confirmedId));out.textContent=receiptText(r);}
     catch(e){
       if(e.status===401){pending=null;operationId=undefined;confirm.hidden=false;summary.textContent='核验身份后查询你刚提交的申请。';showVerify();}
       else out.textContent=ownText.delivery_unknown;

@@ -37,3 +37,12 @@
  #daily-panel button{min-height:44px;font-size:14px;padding:9px 12px;margin:6px 6px 0 0;max-width:100%;white-space:normal}
  .daily-list{max-height:none;overflow:visible}.daily-list li{padding:12px 0}.daily-stat{padding:8px}.daily-stat strong{font-size:22px}
 }
+
+#studio-owner-detail { overflow-wrap: anywhere; }
+#studio-owner-detail h3 { margin-bottom: 6px; }
+#studio-owner-detail p { margin: 8px 0; }
+#studio-owner-detail form { display: grid; gap: 12px; max-width: 540px; }
+#studio-owner-detail form button { justify-self: start; }
+#studio-owner-detail .studio-owner-advice { background: #f7f9f5; border-radius: 8px; padding: 12px; white-space: pre-wrap; }
+#studio-owner-detail .studio-owner-confirm { background: #f6f9f5; margin: 12px 0; padding: 14px 16px; }
+#studio-owner-detail .studio-owner-confirm h4 { margin: 0; }
