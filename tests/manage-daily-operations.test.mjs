@@ -29,7 +29,8 @@ async function page(f){
  return {ids,context,posts,storage,fire,loseNextComplete(){loseComplete=true;}};
 }
 const text = element => (element.textContent+' '+element.children.map(text).join(' ')).replace(/\s+/g,' ').trim();
-const button = (element,label) => element.children.find(child=>child.tagName==='button'&&child.textContent===label);
+const button=(parent,label)=>parent?.children?.find(e=>e.tagName==='button'&&e.textContent===label)
+  ??parent?.children?.map(child=>button(child,label)).find(Boolean);
 
 test('shipped /manage first screen shows real daily facts and read-only navigation to original forms',async()=>{
  const f=await studioDayFixture();try{
@@ -172,7 +173,7 @@ test('request-level risk opens its unique bound reschedule form and never guesse
   await fire('cancel-edit');
   vm.runInContext(`{const bound=state.sessions.find(s=>s.id===${JSON.stringify(f.next.id)});state.sessions.push({...bound,id:'SYNTHETIC-EXTRA-SESSION'});const issue=state.dailyOperations.attentionQueue.find(i=>i.code==='DESIRED_DATE_AT_RISK'&&i.entityId===bound.requestIds[0]);issue.sourceFacts.scheduleItemIds.push('SYNTHETIC-EXTRA-SESSION');renderDaily(state);}`,p.context);
   await fire(button(risk(),'改期'));assert.equal(ids.get('reschedule-form').hidden,true);
-  assert.match(ids.get('message').textContent,/没有唯一可选场次/);assert.equal(posts.length,0);
+  assert.match(ids.get('message').textContent,/有多个绑定场次.*明确选择/);assert.equal(posts.length,0);
   assert.equal(databaseFacts(f.server.store.db),before);
  }finally{f.close();}
 });

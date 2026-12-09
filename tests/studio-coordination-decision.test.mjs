@@ -156,6 +156,7 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           const boardPage=await publicBrowser.newPage();
           const panel=boardPage.locator('#studio-panel');
           await boardPage.goto(origin+'/board');
+          assert.equal(await boardPage.locator('#owner-night-sky').count(),0);
           await panel.getByRole('button',{name:'申请插单或改期'}).click();
           await panel.getByLabel('事项').selectOption(m.kind);
           if(m.orderId)await panel.getByLabel('关联工单编号（新需求可留空）').fill(m.orderId);
@@ -194,6 +195,9 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           await page.goto(origin+'/manage');
           await page.getByLabel('管理访问令牌').fill('owner-only');
           await page.getByRole('button',{name:'连接工作台'}).click();
+          const ownerSky=page.locator('#owner-night-sky');
+          await ownerSky.waitFor();
+          assert.equal(await ownerSky.getAttribute('aria-hidden'),'true');
           await page.getByRole('button',{name:'查看协调申请'}).click();
           await page.locator('#studio-owner-queue button').first().click();
           const internal=page.locator('#studio-owner-detail').getByText('Kaka 内部建议；不要公开。');

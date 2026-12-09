@@ -23,14 +23,18 @@ const STATIC = new Map([
   ['/studio-coordination.js', 'studio-coordination.js'],
   ['/studio-coordination.css', 'studio-coordination.css'],
   ['/manage', 'manage.html'],
+  ...['today','orders','schedule','field','settings'].map(page => ['/manage/' + page,'manage.html']),
   ['/references.js', 'references.js'],
   ['/board-model.js', 'board-model.js'],
   ['/manage.js', 'manage.js'],
   ['/studio-owner.js','studio-owner.js'],
   ['/browser-session.js','browser-session.js'],
   ['/manage.css', 'manage.css'],
+  ['/jso-graphite.css','jso-graphite.css'],
+  ['/jso-owner-night-sky.js','jso-owner-night-sky.js'],
   ['/board-visitor.css', 'board-visitor.css'],
   ['/board-fonts/xihei.ttf', 'board-fonts/xihei.ttf'],
+  ...['chill.ttf','ipa.ttf','ipa-license.txt','chill-license.txt'].map(name => ['/board-fonts/' + name,'board-fonts/' + name]),
   ['/submit', 'submit.html'],
   ['/submit/print', 'submit-print.html'],
   ['/submit/video', 'submit-video.html'],
@@ -52,6 +56,7 @@ const TYPES = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
   ['.ttf', 'font/ttf'],
+  ['.txt','text/plain; charset=utf-8'],
 ]);
 
 function securityHeaders(response) {

@@ -18,8 +18,9 @@ test('management UI creates distinct still-life order, filters it, sets duration
  const values={sku:'SYNTHETIC-UI',name:'功能图订单',category:'静物',subtype:'功能图',requested:'Synthetic requester',date:'2026-10-12',count:'1',ratio:'待定',sample:'arrivedVerified',priority:'p1',light:'SOFT',reflectivity:'unknown',brief:'功能图',note:''};
  for(const [k,v]of Object.entries(values))ids.get('order-'+k).value=v;
  await fire('order-form','submit');assert.match(ids.get('message').textContent,/订单已保存/);
- assert.match(ids.get('order-counts').textContent,/功能图 1/);
- ids.get('order-filter').value='产品3D主图';await fire('order-filter','change');assert.equal(ids.get('order-list').children.length,0);
+ assert.equal(ids.get('order-counts').textContent,'显示 1 / 1 单');
+ assert.equal((await f.state()).orderFacts[0].shootingSubtype,'功能图');
+ ids.get('order-filter').value='产品3D主图';await fire('order-filter','change');assert.equal(ids.get('order-counts').textContent,'显示 0 / 1 单');assert.match(ids.get('order-list').children[0].textContent,/没有符合当前筛选的订单/);
  ids.get('order-filter').value='功能图';await fire('order-filter','change');assert.equal(ids.get('order-list').children.length,1);
  const duration=ids.get('requests').children[0];duration.children[1].children[0].value='30';await fire(duration,'submit');assert.match(ids.get('message').textContent,/时长已保存/);
  ids.get('plan-from').value='2026-10-12';ids.get('plan-through').value='2026-10-12';await fire('proposal-form','submit');
@@ -97,7 +98,7 @@ test('order reset restores native select defaults and dependent visibility acros
  for(const[kind,sub,name]of [['模特','模特','model'],['静物','细节图','detail'],['场景','场景','scene'],['静物','功能图','function']]){
   await fill(kind,sub,name);await fire('order-form','submit');assert.match(ids.get('message').textContent,/订单已保存/);defaults();
  }
- await fill('场景','场景','receipt');responseLost=true;await fire('order-form','submit');assert.equal(ids.get('message').textContent,'Response lost');
+ await fill('场景','场景','receipt');responseLost=true;await fire('order-form','submit');assert.equal(ids.get('message').textContent,'操作结果待核对。请查原回执，不要重新提交。');
  const pending=storage.get('jso.pending.operation');assert.ok(pending);assert.equal(ids.get('order-category').value,'场景');assert.equal(ids.get('order-name').value,'receipt');
  await fire('logout','click');assert.equal(storage.get('jso.pending.operation'),pending);assert.equal(ids.get('order-name').value,'receipt');await login();assert.equal(ids.get('order-category').value,'场景');
  await fire('reconcile','click');assert.match(ids.get('message').textContent,/已找到原操作回执/);assert.equal(storage.has('jso.pending.operation'),false);defaults();
