@@ -162,3 +162,38 @@ body[data-public-board][data-studio-panel] .studio-panel :is(.studio-muted,.stud
 }
 .studio-retry button { justify-self:start;padding:5px 12px;font-size:13px; }
 .studio-panel:has(.studio-options:not(:empty)) .studio-feed { max-block-size:clamp(260px,53dvh,470px); }
+
+.studio-form-head { display:grid;gap:3px; }
+.studio-form-head .studio-step {
+  color:#785d4c;font-size:11px;font-weight:650;letter-spacing:.05em;
+}
+.studio-form-head h3 { color:var(--studio-ink);font-size:18px;line-height:1.4; }
+.studio-panel .studio-form-note,.studio-panel .studio-summary {
+  color:var(--studio-muted);font-size:13px;line-height:1.5;
+}
+.studio-form-choice,.studio-form-when {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;
+}
+.studio-form-when { grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); }
+.studio-panel .studio-draft label,.studio-panel .studio-verify label {
+  color:var(--studio-ink);font-size:13px;min-width:0;line-height:1.5;
+}
+.studio-panel .studio-draft :is(input,select,textarea),.studio-panel .studio-verify input {
+  font-size:16px;max-width:100%;min-height:44px;border-color:#c7bbae;background:#fffdf9;
+}
+.studio-panel .studio-draft label small { color:var(--studio-muted);font-size:11px; }
+.studio-form-actions { display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end; }
+.studio-form-actions button { margin:0;padding-inline:13px;flex:1 1 auto;font-size:13px; }
+.studio-review {
+  margin:0;padding:0 11px;background:var(--studio-paper);border:1px solid var(--studio-line);border-radius:12px;
+}
+.studio-review>div { display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:9px 0;align-items:baseline; }
+.studio-review>div+div { border-top:1px solid var(--studio-line); }
+.studio-review dt { color:var(--studio-muted);font-size:12px; }
+.studio-review dd { margin:0;color:var(--studio-ink);font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere; }
+@container studio-panel (width < 450px) {
+  .studio-form-when { grid-template-columns:minmax(0,1fr); }
+}
+@container studio-panel (width >= 490px) {
+  .studio-form-actions button { flex:0 1 auto; }
+}

@@ -175,6 +175,8 @@ function bindHandoff(panel,wipeEstimate) {
   const discovery=panel.querySelector('.studio-discovery');
   const open=$('new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
   const edit=$('edit'),cancel=$('cancel'),submit=$('send'),lookup=$('lookup'),draftStatus=$('draft-status');
+  const review=$('review'),confirmTitle=$('confirm-title'),confirmStep=$('confirm-step');
+  const orderHint=draft.querySelector('#studio-order-hint'),timeHint=draft.querySelector('#studio-time-hint');
   const card=$('receipt'),cardState=$('receipt-state'),cardContext=$('receipt-context'),cardNote=$('handoff-status');
   const history=$('history'),historyOpen=$('history-open'),historyStatus=$('history-status'),historyItems=$('history-items');
   const historyMore=$('history-more'),historyBack=$('history-back'),historyCancel=$('history-cancel');
@@ -192,6 +194,10 @@ function bindHandoff(panel,wipeEstimate) {
     open.hidden=mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=!['confirm','reauth','history-auth'].includes(mode);
     card.hidden=mode!=='tracking';
     edit.hidden=mode!=='confirm';
+    confirmTitle.textContent=mode==='confirm'?'提交前核对':'核验同事身份';
+    confirmStep.hidden=mode!=='confirm';
+    review.hidden=mode!=='confirm';
+    if(mode!=='confirm')review.replaceChildren();
     history.hidden=mode!=='history';
     historyCancel.hidden=mode!=='history-auth';
     historyOpen.hidden=mode!=='discover';
@@ -306,6 +312,17 @@ function bindHandoff(panel,wipeEstimate) {
     draftStatus.textContent=notice||'输入同事验证码。核验后不用重填。';
     verify.elements.code.focus();
   }
+  function syncDraftHint(){
+    const move=draft.elements.kind.value==='move';
+    orderHint.textContent=move?'改期需要填写自己的工单编号。':'新需求没有工单，可留空。';
+    draft.elements.order.placeholder=move?'输入要改期的工单编号':'';
+  }
+  function syncDraftTime(){
+    const value=draft.elements.time.value;
+    timeHint.hidden=!value;timeHint.textContent=value?'北京时间 '+value.slice(11,16):'';
+  }
+  draft.elements.kind.addEventListener('change',syncDraftHint);
+  draft.elements.time.addEventListener('input',syncDraftTime);
   function openDraft(slot,duration){
     if(posting)return;
     show('draft');draftStatus.textContent='';
@@ -314,7 +331,7 @@ function bindHandoff(panel,wipeEstimate) {
       draft.elements.time.value=new Date(Date.parse(slot.start)+8*3600000).toISOString().slice(0,16);
       draft.elements.duration.value=duration;
     }
-    draft.elements.kind.focus();
+    syncDraftHint();syncDraftTime();draft.elements.kind.focus();
   }
   open.addEventListener('click',()=>openDraft());
   other.addEventListener('click',()=>{draft.reset();openDraft();});
@@ -333,9 +350,20 @@ function bindHandoff(panel,wipeEstimate) {
     pending={kind:f.kind.value,orderId,date:time.slice(0,10),startsAt:new Date(time+':00+08:00').toISOString(),
       duration:Number(f.duration.value),urgency:f.urgency.value,reason};
     const current=pending;
-    summary.textContent=kindLabel(pending.kind)+' · '+fmtDate(pending.startsAt)+' · '+pending.duration+' 分钟'+
-      (pending.urgency==='urgent'?' · 紧急':'')+(orderId?' · 工单 '+orderId:'')+'。'+reason;
-    show('confirm');submit.hidden=true;verify.hidden=true;draftStatus.textContent='正在检查同事身份…';
+    show('confirm');
+    const fields=[
+      ['事项',kindLabel(current.kind)+(current.urgency==='urgent'?' · 紧急':'')],
+      ['期望开始',fmtDate(current.startsAt)],
+      ['拍摄时长',current.duration+' 分钟'],
+      ...(current.orderId?[['关联工单',current.orderId]]:[]),
+      ['调整原因',current.reason]
+    ];
+    review.replaceChildren(...fields.map(([label,value])=>{
+      const row=node('div');row.append(node('dt',label),node('dd',value));return row;
+    }));
+    summary.textContent='确认后只把申请交给工作室。排期不会在这里改动。';
+    submit.hidden=true;verify.hidden=true;
+    draftStatus.textContent='正在检查同事身份…';
     try{
       const result=await call('colleague');
       if(current!==pending||mode!=='confirm'||!enabled)return;

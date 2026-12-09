@@ -6,7 +6,7 @@
   <title>拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
   <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r4-slot">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r5-review">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -72,27 +72,43 @@
               <button class="secondary-button studio-history-back" type="button">返回看板</button>
             </section>
             <form class="studio-draft" hidden>
-              <h3>协调申请</h3>
-              <p>只提交给工作室协调，不会修改排期。</p>
-              <label>事项 <select name="kind"><option value="insert">插单</option><option value="move">改期</option></select></label>
-              <label>关联工单编号（新需求可留空）<input name="order" autocomplete="off" maxlength="120"></label>
-              <label>希望开始（北京时间）<input name="time" type="datetime-local" required></label>
-              <label>需要几分钟 <input name="duration" type="number" min="5" max="480" required></label>
-              <label>优先程度 <select name="urgency"><option value="normal">一般</option><option value="urgent">紧急</option></select></label>
-              <label>为什么需要调整 <textarea name="reason" rows="2" maxlength="360" required></textarea></label>
-              <button type="submit">核对申请</button>
-              <button class="secondary-button studio-cancel" type="button">取消填写</button>
+              <header class="studio-form-head">
+                <p class="studio-step">第 1 步 · 填写</p><h3>你想怎么安排？</h3>
+                <p class="studio-form-note">这是协调申请，不是直接预订。</p>
+              </header>
+              <div class="studio-form-choice">
+                <label>事项 <select name="kind"><option value="insert">插单</option><option value="move">改期</option></select></label>
+                <label>优先程度 <select name="urgency"><option value="normal">一般</option><option value="urgent">紧急</option></select></label>
+              </div>
+              <div class="studio-form-when">
+                <label>希望开始（北京时间）<input name="time" type="datetime-local" required aria-describedby="studio-time-hint"><small id="studio-time-hint" hidden></small></label>
+                <label>拍摄时长（分钟）<input name="duration" type="number" min="5" max="480" required></label>
+              </div>
+              <label>关联工单编号<input name="order" autocomplete="off" maxlength="120" aria-describedby="studio-order-hint">
+                <small id="studio-order-hint">新需求没有工单，可留空。</small>
+              </label>
+              <label>为什么需要调整 <textarea name="reason" rows="2" maxlength="360" placeholder="例如：样品刚到，明天要交图"></textarea></label>
+              <div class="studio-form-actions">
+                <button class="secondary-button studio-cancel" type="button">取消填写</button>
+                <button type="submit">核对申请</button>
+              </div>
             </form>
             <section class="studio-confirm" hidden>
-              <h3>提交前核对</h3>
+              <header class="studio-form-head">
+                <p class="studio-step studio-confirm-step">第 2 步 · 核对</p>
+                <h3 class="studio-confirm-title" tabindex="-1">提交前核对</h3>
+              </header>
               <p class="studio-summary"></p>
+              <dl class="studio-review" hidden></dl>
               <form class="studio-verify" hidden>
                 <label>同事验证码 <input name="code" type="password" autocomplete="off" required></label>
                 <button type="submit">验证身份</button>
               </form>
-              <button class="secondary-button studio-edit" type="button">返回修改</button>
-              <button class="secondary-button studio-history-cancel" type="button" hidden>返回看板</button>
-              <button class="studio-send" type="button" hidden>确认提交协调</button>
+              <div class="studio-form-actions">
+                <button class="secondary-button studio-edit" type="button">返回修改</button>
+                <button class="secondary-button studio-history-cancel" type="button" hidden>返回看板</button>
+                <button class="studio-send" type="button" hidden>确认提交协调</button>
+              </div>
             </section>
             <p class="studio-draft-status" role="status"></p>
             <section class="studio-receipt" aria-labelledby="studio-receipt-title" hidden>
@@ -115,6 +131,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=board-calendar-fit3"></script>
+  <script type="module" src="/board.js?v=board-calendar-fit4"></script>
 </body>
 </html>
