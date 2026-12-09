@@ -32,6 +32,7 @@ const STATIC = new Map([
   ['/manage.css', 'manage.css'],
   ['/jso-graphite.css','jso-graphite.css'],
   ['/jso-owner-night-sky.js','jso-owner-night-sky.js'],
+  ['/jso-mobile-glass.js','jso-mobile-glass.js'],
   ['/board-visitor.css', 'board-visitor.css'],
   ['/board-fonts/xihei.ttf', 'board-fonts/xihei.ttf'],
   ...['chill.ttf','ipa.ttf','ipa-license.txt','chill-license.txt'].map(name => ['/board-fonts/' + name,'board-fonts/' + name]),

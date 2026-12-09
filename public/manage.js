@@ -154,7 +154,7 @@ function renderProposalContext(snapshot){
   ?`来自订单：${source.name} · 期望 ${source.desiredDate||'未填'}。仅供核对，提案仍按下方日期范围生成。`
   :'来源订单已不在可排列表中。日期和已有提案未改，请先核对。';
 }
-function clearDailyView(){clearRescheduleChoices();dailySnapshot=null;dailyExpanded.attention=false;dailyExpanded.ready=false;proposalSourceOrderId=null;renderProposalContext(null);$('#management-shell').dataset.authenticated='false';}
+function clearDailyView(){clearRescheduleChoices();$('#daily-summary').hidden=true;$('#daily-summary').replaceChildren();$('#daily-support-summary').replaceChildren();dailySnapshot=null;dailyExpanded.attention=false;dailyExpanded.ready=false;proposalSourceOrderId=null;renderProposalContext(null);$('#management-shell').dataset.authenticated='false';}
 function renderDaily(snapshot){
  if(reschedulePreview&&(reschedulePreview.snapshot!==snapshot||snapshot.writeAdmission==='disabled'))clearReschedulePreview();
  if(rescheduleChoice&&rescheduleChoice.snapshot!==snapshot)clearRescheduleChoices();
@@ -162,11 +162,25 @@ function renderDaily(snapshot){
  renderProposalContext(snapshot);
  const daily=snapshot.dailyOperations;$('#daily-panel').hidden=!daily;
  $('#daily-insert').hidden=!daily||snapshot.principal.role!=='administrator'||snapshot.writeAdmission==='disabled';
+ const summary=$('#daily-summary'),supporting=$('#daily-support-summary');
+ summary.hidden=!daily;summary.replaceChildren();supporting.replaceChildren();
  if(!daily)return;
  $('#daily-date').textContent=daily.date+' · 北京时间';
- $('#daily-summary').replaceChildren();
- for(const [label,value]of [['今日场次',daily.summary.total],['已完成',daily.summary.completed],['拍摄中',daily.summary.shooting],['待开始',daily.summary.pending],['受阻',daily.summary.blocked],['预计最晚拍完',daily.summary.latestExpectedEnd?local(daily.summary.latestExpectedEnd).slice(11):'—']]){
-  const stat=row('div','');stat.className='daily-stat';stat.append(row('strong',String(value)),row('span',label));$('#daily-summary').append(stat);
+ summary.dataset.hasBlocked=String(daily.summary.blocked>0);
+ const metrics=[
+  ['total','今日场次',daily.summary.total],
+  ['completed','已完成',daily.summary.completed],
+  ['shooting','拍摄中',daily.summary.shooting],
+  ['pending','待开始',daily.summary.pending],
+  ['blocked','受阻',daily.summary.blocked],
+  ['last','预计最晚拍完',daily.summary.latestExpectedEnd?local(daily.summary.latestExpectedEnd).slice(11):'—'],
+ ];
+ for(const [key,label,value]of metrics){
+  if(key==='blocked'&&!(value>0))continue;
+  const stat=row('div','');stat.className='daily-stat';stat.dataset.metric=key;
+  if(key==='shooting'&&value>0)stat.dataset.active='true';
+  stat.append(row('strong',String(value)),row('span',label));
+  (key==='last'?supporting:summary).append(stat);
  }
  function card(target,title,session){
   const out=$('#'+target);

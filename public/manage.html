@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>今日 · Jenn 摄影棚</title><link rel="stylesheet" href="/manage.css?v=studio-owner-sky-r2"><link rel="stylesheet" href="/jso-graphite.css?v=r1"><script src="/jso-owner-night-sky.js?v=20261203-r3" defer></script></head>
-<body><canvas id="owner-night-sky" aria-hidden="true" hidden></canvas><header><a href="/manage/today">Jenn 摄影棚</a><div id="workbench-header-tools"><a href="/board">拍摄看板</a><button id="workbench-font-switch" type="button" aria-label="切换标题字体，当前霞鹜新晰黑" hidden>字体</button></div></header>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>今日 · Jenn 摄影棚</title><link rel="stylesheet" href="/manage.css?v=studio-owner-sky-r11"><link rel="stylesheet" href="/jso-graphite.css?v=owner-r11-restored"><script src="/jso-owner-night-sky.js?v=20261203-r3" defer></script><script src="/jso-mobile-glass.js?v=2" defer></script></head>
+<body><canvas id="owner-night-sky" aria-hidden="true" hidden></canvas><header id="jso-side-links"><a id="jso-studio-side" href="/manage/today">Jenn 摄影棚</a><div id="workbench-header-tools"><a id="jso-board-side" href="/board">拍摄看板</a></div></header><div id="daily-summary" class="daily-top-strip" aria-label="今日场次统计" hidden></div>
 <main id="management-shell" data-authenticated="false"><div class="manage-intro"><h1 id="workbench-title" tabindex="-1">今日</h1><p id="workbench-description" class="muted">现在在拍什么，接下来做什么。</p></div>
 <form id="login"><label>管理访问令牌<input id="token" type="password" autocomplete="off" required></label><button id="login-button">连接工作台</button><small id="login-policy">令牌只在当前页面内存中使用。</small></form>
 <p id="message" role="status" aria-live="polite"></p><section id="unknown" hidden><strong>上一次操作结果待核对</strong><p>暂不提交新操作，先读取原操作的结果。</p><button id="reconcile" type="button">核对结果</button></section>
-<nav id="view-switch" hidden aria-label="工作台导航">
+<section id="workspace" hidden><div id="management-toolbar" class="toolbar" aria-label="管理状态与操作"><p id="identity"></p><small id="auto-sync-state" role="status">排班会自动更新。</small><nav id="view-switch" hidden aria-label="工作台导航">
 <a id="view-manage" href="/manage/today" aria-current="page">今日</a><a id="view-orders" href="/manage/orders">订单</a><a id="view-schedule" href="/manage/schedule">排程</a><a id="view-field" href="/manage/field">本人现场</a><a id="view-settings" href="/manage/settings">工作室设置</a>
 </nav>
-<section id="workspace" hidden><div id="management-view"><div id="management-toolbar" class="toolbar" aria-label="管理状态与操作"><p id="identity"></p><small id="auto-sync-state" role="status">排班会自动更新。</small><details id="workspace-controls"><summary>更多</summary><div><button id="refresh" type="button">刷新状态</button><button id="owner-sky-motion" type="button" hidden>暂停星空动效</button><button id="logout" type="button">退出</button></div></details></div>
-<div id="workbench-today">
+<details id="workspace-controls"><summary>更多</summary><div><button id="workbench-font-switch" type="button" aria-label="切换工作台字体，当前霞鹜新晰黑" hidden>字体</button><button id="refresh" type="button">刷新状态</button><button id="owner-sky-motion" type="button" hidden>暂停星空动效</button><button id="logout" type="button">退出</button></div></details></div>
+<div id="management-view"><div id="workbench-today">
 <section id="setup" hidden><h2>一个摄影师，一份产能</h2><p>登记 Jenn 摄影师，模特、静物和场景共用同一资源，最多同时拍一场。</p><button id="register" type="button">登记摄影师</button></section>
 <section id="daily-panel" hidden aria-labelledby="daily-title">
 <div class="daily-heading"><h2 id="daily-title">今日工作台</h2><p id="daily-date"></p><button id="daily-insert" type="button" class="secondary" hidden>临场插单</button></div>
 <div class="daily-grid daily-lead"><article id="daily-current" aria-label="当前拍摄"></article><article id="daily-next" aria-label="下一场"></article></div>
-<div id="daily-summary" class="daily-summary" aria-label="今日场次统计"></div>
+<div id="daily-support-summary" class="daily-support-summary" aria-label="今日其他信息"></div>
 <div class="daily-grid"><div><h3 id="daily-attention-title">待处理</h3><ul id="daily-attention" class="daily-list" aria-labelledby="daily-attention-title"></ul><p id="daily-attention-empty" class="muted" hidden>暂无待处理事项。</p><button id="daily-attention-toggle" type="button" class="secondary daily-action" aria-controls="daily-attention" aria-expanded="false" hidden>展开全部</button></div><div><h3 id="daily-ready-title">可排但未排订单</h3><ul id="daily-ready" class="daily-list" aria-labelledby="daily-ready-title"></ul><p id="daily-ready-empty" class="muted" hidden>暂无样品与时长均具备的未排订单。</p><button id="daily-ready-toggle" type="button" class="secondary daily-action" aria-controls="daily-ready" aria-expanded="false" hidden>展开全部</button></div></div>
 <details><summary>今日全部场次</summary><div id="daily-sessions"></div></details>
 <small id="daily-observed">实际开拍与完成只采用已记录的执行事实。</small>
@@ -156,4 +156,4 @@
     <div class="dialog-actions"><button id="complete-confirm" type="button" class="complete">确认完成</button><button id="complete-cancel" type="button" class="secondary">返回检查</button></div>
   </dialog>
 
-  </section></main><script type="module" src="/manage.js?v=studio-owner-sky-r2"></script></body></html>
+  </section></main><script type="module" src="/manage.js?v=studio-owner-sky-r11"></script></body></html>
