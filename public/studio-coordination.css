@@ -21,3 +21,13 @@
 .studio-summary, .studio-handoff-status { overflow-wrap: anywhere; }
 .studio-handoff-status:empty { display: none; }
 .studio-handoff button { margin-block: 4px; }
+
+.studio-discovery[hidden], .studio-receipt[hidden], .studio-receipt-context[hidden] { display: none; }
+.studio-draft-status:empty { display: none; }
+.studio-receipt { border: 1px solid #e6ded4; padding: 14px 15px; border-radius: 14px; background: #f7f3ee; }
+.studio-receipt h3 { margin: 0 0 8px; font-size: .93rem; }
+.studio-receipt-context { margin: 0 0 8px; color: #5d5148; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.studio-receipt-state { margin: 0; font-weight: 650; }
+.studio-receipt .studio-handoff-status { margin: 5px 0 9px; color: #554a42; font-size: .9rem; line-height: 1.55; }
+.studio-receipt-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio-receipt-actions button { margin: 0; }

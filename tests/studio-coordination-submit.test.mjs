@@ -56,6 +56,13 @@ test('colleague enrollment, consent, original-receipt-only recovery and default-
     ready=true;
     const read=await raw('matter',request,{cookie});
     assert.deepEqual(await read.json(),{ok:true,id:request.requestId,state:'analyzed'});
+    const cardPath='matter?id='+request.requestId+'&view=card';
+    const card=await raw(cardPath,null,{cookie});
+    assert.deepEqual(await card.json(),{ok:true,id:request.requestId,state:'analyzed',request:{
+      kind:request.kind,startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}});
+    assert.equal((await raw(cardPath)).status,401);
+    assert.equal((await raw(cardPath,null,{cookie:bob})).status,404);
+    assert.equal((await raw(cardPath+'&extra=yes',null,{cookie})).status,400);
     assert.equal(sends,1);
     assert.ok(runtime.revoke('alice'));
     assert.equal((await authorize()).status,403);
