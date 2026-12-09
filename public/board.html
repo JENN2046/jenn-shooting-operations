@@ -6,7 +6,7 @@
   <title>拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
   <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r6-rail">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r7-composer">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -45,8 +45,11 @@
           </header>
           <div class="studio-discovery">
             <form class="studio-ask">
-              <input aria-label="问看板娘" placeholder="哪天想拍？需要多久？" maxlength="160" required>
-              <button type="submit">查空档</button>
+              <textarea name="question" aria-label="问看板娘" aria-describedby="studio-input-hint" rows="3" placeholder="哪天想拍？需要多久？" maxlength="160" required></textarea>
+              <div class="studio-ask-tools">
+                <span id="studio-input-hint" class="studio-input-hint">Shift + Enter 换行</span>
+                <button type="submit">查空档</button>
+              </div>
             </form>
             <div class="studio-examples" role="group" aria-label="查询示例">
               <button class="secondary-button studio-example" type="button" data-example="明天下午能插 45 分钟吗？">明天下午 · 45 分钟</button>
@@ -130,6 +133,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=board-calendar-fit5"></script>
+  <script type="module" src="/board.js?v=board-calendar-fit6"></script>
 </body>
 </html>

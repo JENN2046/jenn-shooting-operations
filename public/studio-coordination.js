@@ -23,7 +23,13 @@ export function parseStudioQuestion(text,today,defaults={}) {
 }
 export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   const panel=document.getElementById('studio-panel'), form=panel.querySelector('form');
-  const input=panel.querySelector('input'), submit=form.querySelector('button');
+  const input=form.elements.question, submit=form.querySelector('button');
+  input.addEventListener('keydown',event=>{
+    // Enter used to query from the single-line field. Keep it, without interrupting IME composition.
+    if(event.key!=='Enter'||event.shiftKey||event.altKey||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    if(!event.repeat&&!submit.disabled)form.requestSubmit();
+  });
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
   const feed=panel.querySelector('.studio-feed');
