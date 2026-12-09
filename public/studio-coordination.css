@@ -1,0 +1,23 @@
+.studio-panel[hidden], .studio-impact[hidden] { display: none !important; }
+.studio-panel { align-self: start; border: 1px solid var(--line, #e5dfd8); border-radius: 20px; background: #fffdfa; padding: 18px; min-width: 0; color: #24211f; }
+.studio-panel h2 { margin: 0; font-size: 1.07rem; }
+.studio-panel .studio-muted { margin: 7px 0 12px; color: #605b56; font-size: .9rem; line-height: 1.5; }
+.studio-thread { display: grid; gap: 8px; max-height: 250px; overflow-y: auto; overflow-wrap: anywhere; }
+.studio-thread p { margin: 0; padding: 8px 10px; background: #f4f0eb; border-radius: 11px; line-height: 1.5; font-size: .92rem; }
+.studio-thread p.studio-user { background: #ebe6e0; margin-inline-start: 12px; }
+.studio-panel p.studio-status { min-height: 1.25rem; color: #605b56; font-size: .86rem; }
+.studio-ask { display: flex; gap: 8px; align-items: stretch; }
+.studio-ask input { flex: 1; min-width: 0; width: 100%; padding: 10px; font-size: 1rem; border: 1px solid #b8b0a7; border-radius: 10px; background: #fff; }
+.studio-panel button, .studio-impact button { min-height: 44px; }
+.studio-options { display: grid; gap: 8px; margin-top: 8px; }
+.studio-options button[aria-pressed="true"] { outline: 2px solid #37302a; outline-offset: 1px; }
+.studio-handoff[hidden], .studio-draft[hidden], .studio-confirm[hidden], .studio-verify[hidden], .studio-handoff button[hidden] { display: none; }
+.studio-handoff { margin-top: 14px; }
+.studio-draft, .studio-confirm { display: grid; gap: 10px; border-top: 1px solid #e5dfd8; margin-top: 12px; padding-top: 12px; }
+.studio-draft h3, .studio-confirm h3, .studio-draft p, .studio-summary { margin: 0; }
+.studio-draft label, .studio-verify label { display: grid; gap: 5px; font-size: .9rem; }
+.studio-draft input, .studio-draft select, .studio-draft textarea, .studio-verify input { width: 100%; box-sizing: border-box; min-height: 42px; min-width: 0; border: 1px solid #b8b0a7; border-radius: 8px; color: inherit; background: #fff; padding: 7px 10px; font: inherit; }
+.studio-verify { display: grid; gap: 8px; }
+.studio-summary, .studio-handoff-status { overflow-wrap: anywhere; }
+.studio-handoff-status:empty { display: none; }
+.studio-handoff button { margin-block: 4px; }

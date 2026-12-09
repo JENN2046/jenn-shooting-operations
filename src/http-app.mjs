@@ -1,7 +1,8 @@
+import { readStudioAvailability } from './studio-coordination-read.mjs';
 import {readPublicSchedulingBoard} from './scheduling-board-read-model.mjs';
 import { businessRoute, businessHttpStatus, safeBusinessException } from './business-http-v1.mjs';
 import { createReadStream, openSync, closeSync, fstatSync, readFileSync, constants } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,10 +20,13 @@ const PUBLIC_ROOT = fileURLToPath(new URL('../public/', import.meta.url));
 const STATIC = new Map([
   ['/', 'board.html'],
   ['/board', 'board.html'],
+  ['/studio-coordination.js', 'studio-coordination.js'],
+  ['/studio-coordination.css', 'studio-coordination.css'],
   ['/manage', 'manage.html'],
   ['/references.js', 'references.js'],
   ['/board-model.js', 'board-model.js'],
   ['/manage.js', 'manage.js'],
+  ['/studio-owner.js','studio-owner.js'],
   ['/browser-session.js','browser-session.js'],
   ['/manage.css', 'manage.css'],
   ['/submit', 'submit.html'],
@@ -264,6 +268,9 @@ export function createHttpApp({
   browserSessionRuntime = null,
   ownerField = null,
   publicBoardEnabled = false,
+  studioCoordinationEnabled = false,
+  studioCoordinationRuntime = null,
+  studioClock = Date.now,
   writeAdmissionMode = 'enabled',
   writeAdmissionControl,
 }) {
@@ -336,7 +343,7 @@ export function createHttpApp({
       }
 
       const schema12=Boolean(store.db?.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get());
-      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true}:{})});
+      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true,...(studioCoordinationRuntime.decisionsEnabled?{studioCoordinationDecision:true}:{})}:{})}:{})}:{})});
       if(schema12&&request.method==='GET'&&url.pathname==='/kiosk'&&kioskOnline)return serveStatic(response,'kiosk-online-v3.html');
       if(schema12&&request.method==='GET'&&['/submit','/submit/print','/submit/video','/kiosk'].includes(url.pathname))return serveStatic(response,'unavailable.html');
       if (request.method === 'GET' && STATIC.has(url.pathname)) {
@@ -530,6 +537,52 @@ export function createHttpApp({
           return sendMapped(response, kioskFailure('INTERNAL_ERROR'));
         }
         return sendMapped(response, mapKioskRunEventHttpResult(result));
+      }
+
+      if(studioCoordinationEnabled&&studioCoordinationRuntime&&publicBoardEnabled&&schema12&&
+        await studioCoordinationRuntime.handle(request,response,url,{
+          agent:scheduling?.agentService,
+          authenticateOwner:async req=>(await authenticateScheduling(scheduling,req)).principal,
+          isCurrentOwner:(principal,write)=>{
+            if(admission.isDisabled()&&write)return false;
+            if(!browserSessionRuntime?.hasCookie(request))return true;
+            if(write){const guard=browserSessionRuntime.checkWrite(request);
+              return guard.ok&&guard.sid===cookieWriteGuard?.sid&&guard.principal.subjectId===principal.subjectId;}
+            const live=browserSessionRuntime.authenticate(request);
+            return live?.subjectId===principal.subjectId&&live?.role===principal.role;
+          }
+        }))return;
+
+      if(url.pathname.startsWith('/api/v3/studio-coordination/')){
+        if(!studioCoordinationEnabled||!publicBoardEnabled||!schema12)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});
+        if(url.pathname==='/api/v3/studio-coordination/availability'&&request.method==='GET'){
+          const q=url.searchParams;
+          if(q.size!==3||!['date','band','duration'].every(k=>q.getAll(k).length===1)||!/^\d{1,3}$/.test(q.get('duration')||''))
+            return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
+          const result=readStudioAvailability(store.db,{date:q.get('date'),band:q.get('band'),duration:Number(q.get('duration'))},studioClock());
+          return sendJson(response,result.ok?200:result.code==='STUDIO_AVAILABILITY_UNKNOWN'?503:400,result);
+        }
+        if(url.pathname==='/api/v3/studio-coordination/impact'&&request.method==='POST'){
+          if(url.search)return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
+          const identity=await authenticateScheduling(scheduling,request);
+          if(!identity.ok)return sendJson(response,identity.code==='FORBIDDEN'?403:401,{ok:false,code:'STUDIO_LOGIN_REQUIRED'});
+          if(browserSessionRuntime?.hasCookie(request)&&!browserSessionRuntime.checkWrite(request).ok)
+            return sendJson(response,403,{ok:false,code:'STUDIO_LOGIN_REQUIRED'});
+          const input=await readJson(request);
+          if(!input||Object.keys(input).length!==2||!validIdentifier(input.scheduleItemId)||
+            !Number.isSafeInteger(input.minutes)||input.minutes===0||Math.abs(input.minutes)>1440)
+            return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
+          const agent=scheduling.agentService;
+          if(!agent)return sendJson(response,503,{ok:false,code:'STUDIO_AVAILABILITY_UNKNOWN'});
+          const row=store.db.prepare('SELECT schedule_revision AS expectedScheduleRevision, projection_revision AS expectedProjectionRevision FROM revision_counters WHERE id=1').get();
+          const result=agent.previewShift({principal:identity.principal,command:{scheduleItemId:input.scheduleItemId,
+            resourceId:'Jenn',minutes:input.minutes,operationId:randomUUID(),...row}});
+          if(!result.ok)return sendJson(response,409,{ok:false,code:result.code});
+          return sendJson(response,200,{ok:true,estimated:true,before:result.before.plannedStart,
+            after:result.after.plannedStart,endsAt:result.after.plannedEnd,bufferMinutes:result.after.bufferAfterMinutes,
+            otherSessionsChanged:result.impact.otherSessionsChanged});
+        }
+        return sendJson(response,404,{ok:false,code:'NOT_FOUND'});
       }
 
       if(url.pathname==='/api/v3/public/board'||url.pathname.startsWith('/api/v3/public/board/')){

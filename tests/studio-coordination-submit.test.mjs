@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {createHttpApp} from '../src/http-app.mjs';
+import {createStudioCoordinationRuntime} from '../src/studio-coordination-submit.mjs';
+import {publicFixture} from './support/public-board-fixture.mjs';
+
+test('colleague enrollment, consent, original-receipt-only recovery and default-off feature gate',async()=>{
+  const f=await publicFixture(),store=f.server.store;
+  const now=Date.parse('2026-10-12T07:00:00+08:00');
+  let clock=now,sends=0,ready=false,app;
+  const server=createServer((req,res)=>app(req,res));
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const auth='X'.repeat(43);
+  const runtime=createStudioCoordinationRuntime({origin,filename:':memory:',orderDb:store.db,authorityKey:auth,
+    allowLoopback:true,clock:()=>clock,core:{submit:async()=>{sends++;throw Error('simulated unknown');},
+      receipt:async()=>ready?{state:'completed',reply:'private text',topic:'private topic'}:null}});
+  const mount=on=>{app=createHttpApp({store,publicBoardEnabled:true,studioCoordinationEnabled:on,studioCoordinationRuntime:runtime,studioClock:()=>clock});};
+  const raw=(segment,b,headers={},prefix='/api/v3/studio-coordination/')=>fetch(origin+prefix+segment,{
+    headers:{...(b&&{origin,'content-type':'application/json'}),...headers},...(b&&{method:'POST',body:JSON.stringify(b)})
+  });
+  const redeem=async code=>(await raw('redeem',{code})).headers.get('set-cookie')?.split(';')[0];
+  const request={requestId:randomUUID(),confirmed:true,kind:'insert',orderId:null,date:'2026-10-12',
+    startsAt:'2026-10-12T02:00:00.000Z',duration:25,urgency:'urgent',reason:'补镜头'};
+  try{
+    mount(false);
+    assert.equal((await raw('colleague')).status,404);
+    mount(true);
+    const expired=runtime.issueVerifiedInvite({subject:'expired',label:'过期'});
+    clock+=16*60000;
+    assert.equal((await raw('redeem',{code:expired})).status,401);
+    clock=now;
+    const code=runtime.issueVerifiedInvite({subject:'alice',label:'同事甲'});
+    const cookie=await redeem(code);
+    const bob=await redeem(runtime.issueVerifiedInvite({subject:'bob',label:'同事乙'}));
+    assert.ok(cookie&&bob);
+    assert.equal((await raw('redeem',{code})).status,401);
+    assert.equal((await raw('matter',request)).status,401);
+    assert.equal((await raw('matter',{...request,confirmed:false},{cookie})).status,400);
+    assert.equal((await raw('matter',{...request,subject:'bob'},{cookie})).status,400);
+    assert.equal((await raw('matter',{...request,orderId:'unverified'},{cookie})).status,404);
+    const receipt=await raw('matter',request,{cookie});
+    assert.equal(receipt.status,202);
+    assert.equal((await receipt.json()).state,'delivery_unknown');
+    assert.equal((await raw('matter?id='+request.requestId,null,{cookie:bob})).status,404);
+    assert.equal((await raw('matter',request,{cookie:bob})).status,404);
+    assert.equal((await raw('matter',{...request,reason:'不同确认'},{cookie})).status,409);
+    assert.equal((await raw('authorize',{requestId:request.requestId},{origin,authorization:'Bearer '+auth},'/internal/studio-coordination/')).status,404);
+    const check=()=>raw('authorize',{requestId:request.requestId},{origin:'',authorization:'Bearer '+auth},'/internal/studio-coordination/');
+    assert.equal((await check()).status,404); // An Origin header, even empty, must be absent on server traffic.
+    const authorize=()=>fetch(origin+'/internal/studio-coordination/authorize',{
+      method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify({requestId:request.requestId})});
+    assert.equal((await authorize()).status,200);
+    ready=true;
+    const read=await raw('matter',request,{cookie});
+    assert.deepEqual(await read.json(),{ok:true,id:request.requestId,state:'analyzed'});
+    assert.equal(sends,1);
+    assert.ok(runtime.revoke('alice'));
+    assert.equal((await authorize()).status,403);
+    assert.equal((await raw('matter?id='+request.requestId,null,{cookie})).status,401);
+  }finally{
+    server.closeAllConnections();await new Promise(r=>server.close(r));runtime.close();f.close();
+  }
+});

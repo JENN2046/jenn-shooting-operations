@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=public-board-20261018-r1';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=studio-coordination-r1c';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const today=()=>protocolVersion===3?new Date(beijingParts(new Date()).date+'T12:00:00'):new Date();
@@ -19,6 +19,29 @@ let openCard;
 let pinnedCard;
 let clockTimer;
 const expandedPending=new Set();
+let studioEnabled=false,studio=null,studioImpact=null;
+async function setStudioEnabled(enabled,epoch,submission){
+  studioEnabled=enabled;
+  if(enabled&&!studio){
+    const module=await import('./studio-coordination.js?v=studio-r1c');
+    if(epoch!==authEpoch)return;
+    studio=module.bindStudioPanel({getDate:()=>beijingParts(new Date()).date});
+    studioImpact=module.addStudioImpact;
+    window.addEventListener('jso-session-changed',event=>{
+      if(!event.detail?.authenticated){
+        for(const el of document.querySelectorAll('.studio-impact [role=status]'))el.textContent='';
+      }
+    });
+  }
+  studio?.enable(enabled,submission);
+}
+async function studioProtectedRequest(path,init){
+  if(token&&!publicBoard)return fetch(path,{...init,headers:{...init.headers,Authorization:'Bearer '+token},cache:'no-store'});
+  const {browserSession}=await import('./browser-session.js');
+  try{await browserSession.init();}catch{}
+  if(browserSession.authenticated)return browserSession.request(path,init);
+  return new Response(JSON.stringify({ok:false,code:'STUDIO_LOGIN_REQUIRED'}),{status:401});
+}
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -93,6 +116,7 @@ function showDetails(session, tasks) {
   });
   content.replaceChildren(head, ...sections);
   if (session.note) content.append(element('h3', '', '场次备注'), element('p', 'preserve-lines', session.note));
+  if(studioEnabled)studioImpact?.(content,session.id,studioProtectedRequest);
   $('#session-dialog').showModal();
 }
 
@@ -300,6 +324,8 @@ async function loadBoard() {
       authEpoch++;epoch=authEpoch;token='';clearBoardReadView();$('#board-token').value='';$('#board-login').hidden=true;$('#board-logout').hidden=true;
     }
     publicBoard=nextPublicBoard;
+    await setStudioEnabled(publicBoard&&profileResult.studioCoordination===true,epoch,profileResult.studioCoordinationSubmit===true);
+    if(epoch!==authEpoch)return;
     if(protocolVersion===3){
       $('#create-order-link').href='/manage';$('#create-order-link').textContent='＋ 新建订单';$('#create-order-link').hidden=publicBoard;document.querySelector('.pending-panel').hidden=publicBoard;
       document.querySelector('.legend').textContent='北京时间 · 实际进度以开拍和完成记录为准';

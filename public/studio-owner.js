@@ -1,0 +1,101 @@
+const apiRoot='/api/v3/business/studio-coordination/';
+const node=(tag,text)=>{const el=document.createElement(tag);if(text)el.textContent=text;return el;};
+const button=(text,run)=>{const b=node('button',text);b.type='button';b.addEventListener('click',run);return b;};
+const kindLabel={move:'改期',insert:'插单'};
+const stateLabel={applied:'已确认',decision_unknown:'确认回执待核对',needs_repreview:'待重新预览'};
+const codeLabel={STUDIO_PREVIEW_CHANGED:'排期或预览已经变化，未执行。请重新预览，再确认新时间。',
+  SCHEDULING_REVISION_CONFLICT:'排期已经变化，未执行。请重新预览，再确认新时间。',
+  RESCHEDULE_CONFIG_CONFLICT:'工作日历已变化，未执行。请重新预览。',
+  SCHEDULING_PREVIEW_CHANGED:'排期或可用时间已变化，未执行。请重新预览。',
+  STUDIO_ORDER_NOT_READY:'请先关联一张已核验的 JSO 工单，再预览。',
+  STUDIO_ORDER_NO_SAFE_SLOT:'按当前排程规则，当天没有这单可采用的时段。请另选时间，或先补齐样品、时长和工单资料。',
+  STUDIO_ORDER_ALREADY_SCHEDULED:'这张工单已经有排期，不能再作为新插单。',
+  STUDIO_ORDER_NEEDS_ONE_SESSION:'这单没有唯一可改的场次，先在原工作台核对。',
+  STUDIO_KAKA_NOT_READY:'还没拿到 Kaka 的正式建议，可稍后查回执。',
+  STUDIO_REQUEST_NO_LONGER_VALID:'提报权限已撤销或工单已关闭。这笔申请不能继续。',
+  STUDIO_RECONCILE_FIRST:'请先核对原来的确认回执，不要重新提交。'};
+export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
+  const section=document.querySelector('#studio-owner'),list=document.querySelector('#studio-owner-queue'),
+    detail=document.querySelector('#studio-owner-detail'),status=document.querySelector('#studio-owner-status');
+  const refreshButton=document.querySelector('#studio-owner-refresh');
+  let current,generation=0;
+  const show=text=>{status.textContent=text;};
+  function run(fn){work(async()=>{try{await fn();}catch(e){show(codeLabel[e.result?.code]||e.message);}});}
+  async function queue(){
+    const gen=generation,r=await api(apiRoot+'queue');if(gen!==generation)return;
+    list.replaceChildren();
+    for(const m of r.matters){
+      const li=node('li');li.append(button((m.urgency==='urgent'?'紧急 · ':'')+kindLabel[m.kind]+' · '+m.submitter+
+        ' · '+local(m.startsAt)+(m.state?' · '+stateLabel[m.state]:''),()=>run(()=>review(m.id))));list.append(li);
+    }
+    if(!r.matters.length)show('还没有协调申请。');
+  }
+  async function review(id, keepDraft){
+    const gen=generation,r=await api(apiRoot+'review/'+id);if(gen!==generation)return;
+    current=r;
+    draw(r,keepDraft);show(r.state&&stateLabel[r.state]||'');
+  }
+  const windowLabel=range=>local(range.start)+' 到 '+local(range.end)+'（北京时间）';
+  function draw(r,keepDraft){
+    const m=r.matter;detail.replaceChildren();
+    const advice=node('p',r.advice||'尚无正式建议，请稍后查回执。');advice.className='studio-owner-advice';
+    detail.append(node('h3',kindLabel[m.kind]+' · '+m.submitter),
+      node('p','期望 '+local(m.startsAt)+'（北京时间） · '+m.duration+' 分钟'+(m.urgency==='urgent'?' · 紧急':'')),
+      node('p',m.reason),node('h4','Kaka 的内部建议'),advice);
+    detail.append(button('查原回执',()=>run(()=>review(m.id,keepDraft))));
+    if(r.state==='applied'){detail.append(node('p','JSO 已确认：'+windowLabel(r.decision)));return;}
+    if(r.state==='decision_unknown'||!r.advice)return;
+    const form=node('form'),orderLabel=node('label','关联 JSO 工单');
+    let order;
+    if(m.orderId){
+      order=node('input');order.readOnly=true;order.value=m.orderId;
+      const known=orders().find(item=>item.id===m.orderId);
+      if(known)orderLabel.append(node('span',known.name));
+    }else{
+      order=node('select');const placeholder=node('option','选择一张可排的工单');placeholder.value='';order.append(placeholder);
+      const ready=readyOrders();
+      for(const item of ready){const choice=node('option',item.name+' · '+item.duration.durationMs/60000+' 分钟');choice.value=item.id;order.append(choice);}
+      order.value=keepDraft?.orderId||r.preview?.orderId||'';
+      if(!ready.length){
+        const hint=node('p','还没有可排工单。先到订单维护补齐样品和时长，然后刷新工作台。');hint.className='muted';detail.append(hint);
+      }
+    }
+    order.required=true;orderLabel.append(order);
+    const starts=node('input');starts.type='datetime-local';starts.required=true;
+    starts.value=keepDraft?.when||local(m.startsAt).replace(' ','T');
+    const startsLabel=node('label','拟开始（北京时间）');startsLabel.append(starts);
+    const previewButton=node('button','生成 JSO 排程预览');previewButton.type='submit';
+    form.append(orderLabel,startsLabel,previewButton);detail.append(form);
+    let confirmation;
+    const clearConfirmation=()=>confirmation?.remove();
+    form.addEventListener('input',clearConfirmation);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();clearConfirmation();
+      const input={orderId:order.value.trim(),startsAt:new Date(starts.value+':00+08:00').toISOString()};
+      run(async()=>{const result=await api(apiRoot+'preview/'+m.id,input);if(current===r)renderConfirmation(result.preview);});
+    });
+    const renderConfirmation=preview=>{
+      clearConfirmation();confirmation=node('section');confirmation.className='studio-owner-confirm';
+      confirmation.append(node('h4','确认这次安排'),node('p',preview.before?'原安排：'+windowLabel(preview.before):'原安排：尚未排期'),
+        node('p','拟安排：'+windowLabel(preview.after)+'；拍后缓冲 '+preview.after.bufferMinutes+' 分钟。'));
+      if(local(preview.after.start).replace(' ','T')!==starts.value)confirmation.append(node('p','期望时间不可用，以下是 JSO 能排出的时段。'));
+      const confirm=button('确认并写入正式排期',()=>run(async()=>{
+        // Close this one-shot button before sending. For uncertain outcomes, only the receipt control remains.
+        confirmation.remove();
+        try{
+          const result=await api(apiRoot+'confirm/'+m.id,{version:preview.version,confirmed:true});
+          await review(m.id,{orderId:order.value.trim(),when:starts.value});
+          if(result.state==='applied'){show('JSO 已确认：'+windowLabel(result.decision));await refresh();}
+        }catch(e){
+          // Check original server state; never auto-submit the command.
+          try{await review(m.id,{orderId:order.value.trim(),when:starts.value});}catch{}
+          throw e;
+        }
+      }));
+      confirmation.append(confirm);detail.append(confirmation);
+    };
+    if(r.preview&&!keepDraft){starts.value=local(r.preview.after.start).replace(' ','T');renderConfirmation(r.preview);}
+  }
+  refreshButton.addEventListener('click',()=>run(queue));
+  return {enable(){section.hidden=false;},clear(){generation++;current=null;section.hidden=true;detail.replaceChildren();list.replaceChildren();show('');}};
+}
