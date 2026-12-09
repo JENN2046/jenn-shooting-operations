@@ -6,7 +6,7 @@
   <title>拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
   <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r5-review">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r6-rail">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -40,30 +40,29 @@
         <aside id="studio-panel" class="studio-panel" aria-labelledby="studio-title" hidden>
           <header class="studio-panel-head">
             <span class="studio-panel-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8M8 13h5"/></svg></span>
-            <div><p class="studio-eyebrow">工作室协助</p><h2 id="studio-title" tabindex="-1">问看板娘</h2></div>
+            <div class="studio-panel-identity"><p class="studio-eyebrow">工作室协助</p><h2 id="studio-title" tabindex="-1">问看板娘</h2></div>
+            <button class="secondary-button studio-history-open" type="button" hidden>我的申请</button>
           </header>
           <div class="studio-discovery">
+            <form class="studio-ask">
+              <input aria-label="问看板娘" placeholder="哪天想拍？需要多久？" maxlength="160" required>
+              <button type="submit">查空档</button>
+            </form>
+            <div class="studio-examples" role="group" aria-label="查询示例">
+              <button class="secondary-button studio-example" type="button" data-example="明天下午能插 45 分钟吗？">明天下午 · 45 分钟</button>
+              <button class="secondary-button studio-example" type="button" data-example="后天上午能安排 1 小时吗？">后天上午 · 1 小时</button>
+            </div>
+            <div class="studio-discovery-foot">
+              <p class="studio-composer-note">查询不占位。</p>
+              <button class="secondary-button studio-new" type="button" hidden>申请插单或改期</button>
+            </div>
+            <p class="studio-status" role="status"></p>
             <div class="studio-feed">
-              <div class="studio-welcome">
-                <p>临时加一组？先看看排不排得下。</p>
-                <p class="studio-muted">告诉我想拍哪天、需要多久。我会把拍后缓冲一起算进去。</p>
-                <button class="secondary-button studio-example" type="button">明天下午能插 45 分钟吗？</button>
-              </div>
               <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
               <div class="studio-options" role="region" aria-label="时段查询结果" aria-live="polite"></div>
             </div>
-            <p class="studio-status" role="status"></p>
-            <form class="studio-ask">
-              <input aria-label="问看板娘" placeholder="例如：后天上午，需要 1 小时" maxlength="160" required>
-              <button type="submit">查询</button>
-            </form>
-            <p class="studio-composer-note">查询不占用时段，也不会改变排期。</p>
           </div>
           <section class="studio-handoff" hidden>
-            <div class="studio-actions">
-              <button class="secondary-button studio-new" type="button">申请插单或改期</button>
-              <button class="secondary-button studio-history-open" type="button">我的申请</button>
-            </div>
             <section class="studio-history" aria-labelledby="studio-history-title" hidden>
               <h3 id="studio-history-title" tabindex="-1">我的申请</h3>
               <p class="studio-history-status" role="status"></p>
@@ -131,6 +130,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=board-calendar-fit4"></script>
+  <script type="module" src="/board.js?v=board-calendar-fit5"></script>
 </body>
 </html>

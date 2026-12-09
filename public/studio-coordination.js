@@ -26,11 +26,13 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   const input=panel.querySelector('input'), submit=form.querySelector('button');
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
-  const feed=panel.querySelector('.studio-feed'), example=panel.querySelector('.studio-example');
-  example?.addEventListener('click',()=>{
-    input.value=example.textContent.trim();
-    input.focus({preventScroll:true});
-  });
+  const feed=panel.querySelector('.studio-feed');
+  for(const example of panel.querySelectorAll('.studio-example')){
+    example.addEventListener('click',()=>{
+      input.value=example.dataset.example;
+      input.focus({preventScroll:true});
+    });
+  }
   jump?.addEventListener('click',()=>{
     panel.scrollIntoView?.({block:'nearest'});
     if(!panel.querySelector('.studio-discovery').hidden)input.focus();
@@ -173,12 +175,12 @@ function bindHandoff(panel,wipeEstimate) {
   if(!wrap)return {apply(){},enable(){}};
   const $=cls=>wrap.querySelector('.studio-'+cls);
   const discovery=panel.querySelector('.studio-discovery');
-  const open=$('new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
+  const open=panel.querySelector('.studio-new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
   const edit=$('edit'),cancel=$('cancel'),submit=$('send'),lookup=$('lookup'),draftStatus=$('draft-status');
   const review=$('review'),confirmTitle=$('confirm-title'),confirmStep=$('confirm-step');
   const orderHint=draft.querySelector('#studio-order-hint'),timeHint=draft.querySelector('#studio-time-hint');
   const card=$('receipt'),cardState=$('receipt-state'),cardContext=$('receipt-context'),cardNote=$('handoff-status');
-  const history=$('history'),historyOpen=$('history-open'),historyStatus=$('history-status'),historyItems=$('history-items');
+  const history=$('history'),historyOpen=panel.querySelector('.studio-history-open'),historyStatus=$('history-status'),historyItems=$('history-items');
   const historyMore=$('history-more'),historyBack=$('history-back'),historyCancel=$('history-cancel');
   const base='/api/v3/studio-coordination/';
   const storageKey='jso.studio.lastConfirmed';
@@ -191,7 +193,7 @@ function bindHandoff(panel,wipeEstimate) {
   function show(modeNext){
     if(mode==='history'&&modeNext!=='history')clearHistory();
     mode=modeNext;discovery.hidden=enabled&&mode!=='discover';
-    open.hidden=mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=!['confirm','reauth','history-auth'].includes(mode);
+    open.hidden=!enabled||mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=!['confirm','reauth','history-auth'].includes(mode);
     card.hidden=mode!=='tracking';
     edit.hidden=mode!=='confirm';
     confirmTitle.textContent=mode==='confirm'?'提交前核对':'核验同事身份';
@@ -200,7 +202,7 @@ function bindHandoff(panel,wipeEstimate) {
     if(mode!=='confirm')review.replaceChildren();
     history.hidden=mode!=='history';
     historyCancel.hidden=mode!=='history-auth';
-    historyOpen.hidden=mode!=='discover';
+    historyOpen.hidden=!enabled||mode!=='discover';
     if(mode!=='tracking')stopPolling();
     if(mode==='discover')draftStatus.textContent='';
   }
@@ -237,7 +239,7 @@ function bindHandoff(panel,wipeEstimate) {
     lookup.hidden=['loading','sending'].includes(state);
     lookup.textContent=state==='auth_required'?'核验身份查看':'查这笔申请的回执';
     other.hidden=uncertain.has(state)||!state;
-    historyOpen.hidden=mode!=='tracking'||other.hidden;
+    historyOpen.hidden=!enabled||mode!=='tracking'||other.hidden;
   }
   function track(r,fresh=false){
     if(fresh)remaining=6;
