@@ -6,7 +6,7 @@
   <title>拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
   <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r3-panel">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r4-slot">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -50,7 +50,7 @@
                 <button class="secondary-button studio-example" type="button">明天下午能插 45 分钟吗？</button>
               </div>
               <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
-              <div class="studio-options" aria-label="可选时段"></div>
+              <div class="studio-options" role="region" aria-label="时段查询结果" aria-live="polite"></div>
             </div>
             <p class="studio-status" role="status"></p>
             <form class="studio-ask">
@@ -115,6 +115,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=board-calendar-fit2"></script>
+  <script type="module" src="/board.js?v=board-calendar-fit3"></script>
 </body>
 </html>

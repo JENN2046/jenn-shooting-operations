@@ -44,11 +44,65 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
     const p=node('p',text);if(who==='user')p.className='studio-user';
     log.append(p);while(log.children.length>10)log.firstChild.remove();follow();
   };
-  const clear=()=>{wipeEstimate();handoff.resetSelection();};
+  const clear=wipeEstimate;
+  const showLatestOptions=()=>{
+    if(feed)feed.scrollTop+=Math.max(0,options.getBoundingClientRect().bottom-feed.getBoundingClientRect().bottom+6);
+  };
+  function resultButton(label){
+    const button=node('button',label);button.type='button';button.className='secondary-button';return button;
+  }
+  function showAlternatives(searched){
+    const card=node('section');card.className='studio-slot studio-slot-empty';
+    card.append(node('strong','这段时间放不下'),node('p','拍摄和拍后缓冲都要留出时间。'));
+    const actions=node('div');actions.className='studio-retry-actions';
+    const date=resultButton('换一天'), shorter=resultButton('缩短时长');
+    const editor=node('form');editor.className='studio-retry';editor.hidden=true;
+    const label=node('label'),caption=node('span'),field=node('input'),retry=node('button','重新查询');
+    field.required=true;label.append(caption,field);retry.type='submit';editor.append(label,retry);
+    const end=days(getDate(),31);
+    let changeDay=true;
+    function edit(day){
+      changeDay=day;
+      caption.textContent=day?'改查哪天（北京时间）':'拍摄时长（分钟）';
+      field.type=day?'date':'number';
+      field.min=day?getDate():'5';field.max=day?end:String(searched.duration-1);
+      field.value=day?(searched.date<end?days(searched.date,1):days(searched.date,-1)):String(Math.max(5,searched.duration-15));
+      editor.hidden=false;showLatestOptions();field.focus({preventScroll:true});
+    }
+    date.addEventListener('click',()=>edit(true));
+    shorter.addEventListener('click',()=>edit(false));
+    editor.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(!editor.reportValidity()||submit.disabled)return;
+      const band={morning:'上午',afternoon:'下午',evening:'晚上'}[searched.band]||'';
+      input.value=(changeDay?field.value:searched.date)+' '+band+' '+(changeDay?searched.duration:field.value)+' 分钟';
+      form.requestSubmit();
+      input.focus({preventScroll:true});
+    });
+    actions.append(date);
+    if(searched.duration>5)actions.append(shorter);
+    card.append(actions,editor);options.append(card);showLatestOptions();
+  }
+  function renderSlots(result,searched){
+    const sectionTitle=node('p','可申请时段 · 北京时间');sectionTitle.className='studio-result-title';
+    options.append(sectionTitle);
+    for(const item of result.options){
+      const from=new Date(item.start),to=new Date(item.end);
+      const range=bj.format(from)+'–'+(isoDay.format(from)===isoDay.format(to)?hour.format(to):bj.format(to));
+      const card=node('article');card.className='studio-slot';
+      const title=node('strong',range);title.className='studio-slot-time';
+      const note=node('p','已留 '+result.bufferMinutes+' 分钟拍后缓冲 · 尚未占位');note.className='studio-slot-note';
+      const apply=resultButton('用这个时段申请');apply.classList.add('studio-slot-apply');
+      apply.setAttribute('aria-label','用这个时段申请：'+range+'（北京时间）');
+      apply.addEventListener('click',()=>handoff.apply(item,searched.duration));
+      card.append(title,note,apply);options.append(card);
+    }
+    showLatestOptions();
+  }
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const text=input.value.trim();if(!text||submit.disabled)return;
-    input.value='';append(text,'user');options.replaceChildren();status.textContent='';handoff.select(null);
+    input.value='';append(text,'user');options.replaceChildren();status.textContent='';
     if(/今[天日]拍什么|现在拍到哪|几点开拍/.test(text)&&!/插单|空档|能不能|放得下/.test(text)){
       append('排期和进度直接看旁边日历。想看一组拍摄能不能插进去，可以告诉我日期和需要多久。');return;
     }
@@ -66,19 +120,16 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
       const result=await response.json();
       if(gen!==epoch)return;
       if(!response.ok){append(result.code==='STUDIO_DATE_RANGE'?'可以查今天起 31 天内的时间，换一天试试？':'暂时核不实可用时段，我不会猜。可以稍后再试。');return;}
-      if(!result.options.length){append('这段时间放不下这次拍摄和拍后缓冲。可以换一天或缩短时长再查。');return;}
-      append('目前有这些可申请的时段，已留 '+result.bufferMinutes+' 分钟拍后缓冲。只是估算，未排期。');
-      for(const item of result.options){
-        const label=bj.format(new Date(item.start))+'–'+hour.format(new Date(item.end));
-        const button=node('button',label);button.type='button';button.className='secondary-button';button.setAttribute('aria-pressed','false');
-        button.addEventListener('click',()=>{for(const b of options.children)b.setAttribute('aria-pressed',String(b===button));status.textContent='已选 '+label+'，未提交，也未改排期。';handoff.select(item,context.duration);});
-        options.append(button);
-      }
-      if(feed)feed.scrollTop+=Math.max(0,options.getBoundingClientRect().bottom-feed.getBoundingClientRect().bottom+6);
+      if(!result.options.length){showAlternatives(context);return;}
+      renderSlots(result,context);
     }catch{if(gen===epoch)append('刚才没有查到结果，请再试。没有提交或改排期。');}
     finally{if(gen===epoch){submit.disabled=false;if(!status.textContent.startsWith('已选'))status.textContent='';}}
   });
-  return {enable(on,submission){if(!on&&!panel.hidden)clear();panel.hidden=!on;if(jump)jump.hidden=!on;handoff.enable(on&&submission===true);},clear};
+  return {enable(on,submission){
+    if(!on&&!panel.hidden)clear();panel.hidden=!on;if(jump)jump.hidden=!on;
+    const canSubmit=on&&submission===true;
+    panel.toggleAttribute('data-studio-submission',canSubmit);handoff.enable(canSubmit);
+  },clear};
 }
 
 export function addStudioImpact(target,sessionId,request) {
@@ -119,7 +170,7 @@ const fmtDate=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))?bj.format(n
 
 function bindHandoff(panel,wipeEstimate) {
   const wrap=panel.querySelector('.studio-handoff');
-  if(!wrap)return {select(){},enable(){},resetSelection(){}};
+  if(!wrap)return {apply(){},enable(){}};
   const $=cls=>wrap.querySelector('.studio-'+cls);
   const discovery=panel.querySelector('.studio-discovery');
   const open=$('new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
@@ -129,7 +180,7 @@ function bindHandoff(panel,wipeEstimate) {
   const historyMore=$('history-more'),historyBack=$('history-back'),historyCancel=$('history-cancel');
   const base='/api/v3/studio-coordination/';
   const storageKey='jso.studio.lastConfirmed';
-  let enabled=false,generation=0,selected,pending,confirmedId,viewId,historyEpoch=0,historyNext,mode='discover',checking=false,posting=false,timer=null,remaining=0,lastState;
+  let enabled=false,generation=0,pending,confirmedId,viewId,historyEpoch=0,historyNext,mode='discover',checking=false,posting=false,timer=null,remaining=0,lastState;
   try{const saved=sessionStorage.getItem(storageKey);if(validId(saved))confirmedId=saved;}catch{}
 
   function clearHistory(){
@@ -151,7 +202,6 @@ function bindHandoff(panel,wipeEstimate) {
     confirmedId=viewId=id;
     try{if(id)sessionStorage.setItem(storageKey,id);else sessionStorage.removeItem(storageKey);}catch{}
   }
-  function resetSelection(){selected=null;open.textContent='申请插单或改期';}
   function stopPolling(){if(timer!==null){clearTimeout(timer);timer=null;}}
   function schedule(){
     stopPolling();
@@ -256,17 +306,18 @@ function bindHandoff(panel,wipeEstimate) {
     draftStatus.textContent=notice||'输入同事验证码。核验后不用重填。';
     verify.elements.code.focus();
   }
-  function openDraft(useSelection){
+  function openDraft(slot,duration){
     if(posting)return;
     show('draft');draftStatus.textContent='';
-    if(useSelection&&selected){
-      draft.elements.time.value=new Date(Date.parse(selected.item.start)+8*3600000).toISOString().slice(0,16);
-      draft.elements.duration.value=selected.duration;
+    if(slot){
+      draft.reset();
+      draft.elements.time.value=new Date(Date.parse(slot.start)+8*3600000).toISOString().slice(0,16);
+      draft.elements.duration.value=duration;
     }
     draft.elements.kind.focus();
   }
-  open.addEventListener('click',()=>openDraft(true));
-  other.addEventListener('click',()=>{draft.reset();resetSelection();openDraft(false);});
+  open.addEventListener('click',()=>openDraft());
+  other.addEventListener('click',()=>{draft.reset();openDraft();});
   cancel.addEventListener('click',()=>{
     draft.reset();pending=null;
     if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
@@ -292,7 +343,7 @@ function bindHandoff(panel,wipeEstimate) {
       else showVerify();
     }catch{if(current===pending&&mode==='confirm'&&enabled)showVerify(false,'暂时无法核验身份，还没有提交。可输入验证码再试。');}
   });
-  edit.addEventListener('click',()=>{pending=null;openDraft(false);});
+  edit.addEventListener('click',()=>{pending=null;openDraft();});
   verify.addEventListener('submit',async e=>{
     e.preventDefault();const control=verify.querySelector('button'),current=mode;control.disabled=true;
     try{
@@ -307,7 +358,7 @@ function bindHandoff(panel,wipeEstimate) {
   });
   function clearDraft(){
     pending=null;draft.reset();verify.reset();draftStatus.textContent='';
-    resetSelection();wipeEstimate();
+    wipeEstimate();
   }
   submit.addEventListener('click',async ()=>{
     if(!pending||posting)return;
@@ -342,8 +393,8 @@ function bindHandoff(panel,wipeEstimate) {
   panel.ownerDocument.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&mode==='tracking'&&pollable.has(lastState)&&remaining>0){remaining--;void lookupOriginal();}
   });
-  return {resetSelection,select(item,duration){
-    selected=item?{item,duration}:null;open.textContent=item?'用这个时段申请':'申请插单或改期';
+  return {apply(item,duration){
+    if(enabled&&mode==='discover')openDraft(item,duration);
   },enable(on){
     wrap.hidden=!on;
     if(enabled===on)return;enabled=on;generation++;
