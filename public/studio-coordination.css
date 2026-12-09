@@ -68,3 +68,73 @@ body[data-public-board][data-studio-panel] .studio-panel :is(.studio-muted,.stud
   body[data-public-board][data-studio-panel] .calendar-controls .period-switch { white-space: nowrap; }
   body[data-public-board][data-studio-panel] #studio-jump { order: 1; flex: 1 0 100%; white-space: nowrap; }
 }
+
+/* One panel, three clear surfaces: conversation, deliberate actions, official receipts. */
+.studio-panel {
+  --studio-paper:#f9f5ef;--studio-line:#dfd5c9;--studio-muted:#61554d;--studio-ink:#332b24;
+  display:flex;flex-direction:column;gap:0;
+  padding:0;overflow:hidden;container:studio-panel / inline-size;
+}
+.studio-panel-head {
+  display:flex;align-items:center;gap:11px;padding:16px;
+  border-bottom:1px solid var(--studio-line);
+}
+.studio-panel-mark {
+  flex:none;display:grid;place-items:center;inline-size:39px;block-size:39px;
+  border-radius:12px;background:#e8d6c9;color:#654738;
+}
+.studio-panel .studio-eyebrow { color:var(--studio-muted);font-size:11px;letter-spacing:.08em;line-height:1.35; }
+.studio-panel h2 { color:var(--studio-ink);font-size:19px;line-height:1.35; }
+.studio-discovery { display:flex;flex:1;min-block-size:0;flex-direction:column;padding:12px 14px 0; }
+.studio-feed {
+  flex:1;min-block-size:142px;max-block-size:clamp(190px,42dvh,380px);
+  overflow:auto;overscroll-behavior-y:contain;scrollbar-width:thin;padding:2px 2px 6px;
+}
+.studio-welcome { padding:13px 12px 12px;background:var(--studio-paper);border:1px solid var(--studio-line);border-radius:13px; }
+.studio-welcome>p:first-child { font-size:15px;font-weight:650;line-height:1.45; }
+.studio-panel .studio-welcome .studio-muted { margin:5px 0 9px;font-size:13px;line-height:1.55; }
+.studio-feed:has(.studio-thread:not(:empty)) .studio-welcome,
+.studio-feed :is(.studio-thread,.studio-options):empty,.studio-panel .studio-status:empty,
+.studio-actions:not(:has(button:not([hidden]))) { display:none; }
+.studio-thread { overflow:visible;max-height:none; }
+.studio-panel .studio-thread p { justify-self:start;max-inline-size:94%;line-height:1.55;font-size:13px; }
+.studio-panel .studio-thread .studio-user {
+  justify-self:end;margin-inline-start:0;
+  background:#e9d8ca;color:#3b2d25;border-end-end-radius:4px;
+}
+.studio-thread p:not(.studio-user) { border:1px solid var(--studio-line);border-end-start-radius:4px; }
+.studio-panel .studio-status { min-height:0;margin:6px 0;color:var(--studio-muted); }
+.studio-panel .studio-ask { margin-block-start:auto; }
+.studio-panel .studio-ask input { border-color:#c9bcaf;background:#fffdf9;font-size:16px; }
+.studio-panel .studio-ask input::placeholder { font-size:13px;color:#6a5e54; }
+.studio-panel .studio-ask button { flex:none;padding-inline:14px; }
+.studio-panel .studio-composer-note { margin:4px 0 9px;color:var(--studio-muted);font-size:11px;line-height:1.45; }
+.studio-panel .studio-handoff { margin:0;padding:10px 14px 14px; }
+.studio-panel:has(.studio-discovery[hidden]) .studio-handoff { padding-top:14px; }
+.studio-actions { display:flex;flex-wrap:wrap;gap:7px;border-top:1px solid var(--studio-line);padding-block-start:9px; }
+.studio-actions > button { flex:1 1 auto;margin:0;white-space:nowrap; }
+.studio-panel :is(.studio-actions>button,.studio-example,.studio-options>button,.studio-receipt-actions>button){
+  border-radius:10px;padding:6px 10px;font-size:13px;
+}
+.studio-panel .studio-example { background:transparent;min-height:44px;text-align:start; }
+.studio-panel .studio-new { background:#e8d7c9;border-color:#d9c5b5; }
+.studio-panel .studio-draft,.studio-panel .studio-confirm {
+  margin:0;padding:0;border:0;
+}
+.studio-panel .studio-history-item { margin:0;background:var(--studio-paper);border-color:var(--studio-line); }
+.studio-panel .studio-history-items { display:grid;gap:6px; }
+.studio-panel .studio-receipt { border-inline-start:3px solid #a77a5b; }
+.studio-panel .studio-receipt[data-state="confirmed"] { border-inline-start-color:#59715b; }
+.studio-panel .studio-receipt[data-state="check"] { border-inline-start-color:#9a6734; }
+.studio-panel .studio-receipt-state { font-size:16px; }
+.studio-panel .studio-receipt-context { padding:7px 0;border-bottom:1px solid var(--studio-line); }
+@container studio-panel (width >= 490px) {
+  .studio-feed { min-block-size:100px; }
+  .studio-actions>button { flex:0 1 auto; }
+}
+@container board-shell (width >= 1212px) {
+  .studio-feed:has(.studio-thread:empty) { display:grid;align-content:center;max-block-size:none; }
+}
+.studio-handoff:has(.studio-receipt:not([hidden])) .studio-actions {
+  border-top:0;padding:0;margin-block-end:8px;
+}

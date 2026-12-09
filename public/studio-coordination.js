@@ -26,6 +26,11 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   const input=panel.querySelector('input'), submit=form.querySelector('button');
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
+  const feed=panel.querySelector('.studio-feed'), example=panel.querySelector('.studio-example');
+  example?.addEventListener('click',()=>{
+    input.value=example.textContent.trim();
+    input.focus({preventScroll:true});
+  });
   jump?.addEventListener('click',()=>{
     panel.scrollIntoView?.({block:'nearest'});
     if(!panel.querySelector('.studio-discovery').hidden)input.focus();
@@ -34,7 +39,11 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   let context={},epoch=0,controller;
   const wipeEstimate=()=>{epoch++;controller?.abort();context={};log.replaceChildren();options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;};
   const handoff=bindHandoff(panel,wipeEstimate);
-  const append=(text,who)=>{const p=node('p',text);if(who==='user')p.className='studio-user';log.append(p);while(log.children.length>10)log.firstChild.remove();log.scrollTop=log.scrollHeight;};
+  const follow=()=>{if(feed)feed.scrollTop=feed.scrollHeight;};
+  const append=(text,who)=>{
+    const p=node('p',text);if(who==='user')p.className='studio-user';
+    log.append(p);while(log.children.length>10)log.firstChild.remove();follow();
+  };
   const clear=()=>{wipeEstimate();handoff.resetSelection();};
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();
@@ -65,6 +74,7 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
         button.addEventListener('click',()=>{for(const b of options.children)b.setAttribute('aria-pressed',String(b===button));status.textContent='已选 '+label+'，未提交，也未改排期。';handoff.select(item,context.duration);});
         options.append(button);
       }
+      if(feed)feed.scrollTop+=Math.max(0,options.getBoundingClientRect().bottom-feed.getBoundingClientRect().bottom+6);
     }catch{if(gen===epoch)append('刚才没有查到结果，请再试。没有提交或改排期。');}
     finally{if(gen===epoch){submit.disabled=false;if(!status.textContent.startsWith('已选'))status.textContent='';}}
   });
@@ -166,6 +176,7 @@ function bindHandoff(panel,wipeEstimate) {
     if(cardNote.textContent!==note)cardNote.textContent=note;
     if(cardContext.textContent!==meta)cardContext.textContent=meta;
     cardContext.hidden=!meta;
+    card.dataset.state=confirmed?'confirmed':uncertain.has(state)?'check':'pending';
     lastState=state;
     lookup.hidden=['loading','sending'].includes(state);
     lookup.textContent=state==='auth_required'?'核验身份查看':'查这笔申请的回执';
