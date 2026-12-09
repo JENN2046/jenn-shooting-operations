@@ -438,6 +438,11 @@
       "invariant": "Whole file retained in current and compat for shared runtime and legacy obligations. Schema12 native candidate read → pure proposal → synthetic Owner confirmation → guarded execution/reconciliation; pinned actual ChartController + ChartService consume CreateChart/ReplaceData and read back JSO revisions"
     },
     {
+      "file": "kaka-board-r1a.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Native Board Agent order access is invite-scoped, revocable, read-only and opt-in."
+    },
+    {
       "file": "kiosk-contract-v2.test.mjs",
       "lanes": [
         "compat"
