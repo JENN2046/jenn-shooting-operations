@@ -1,0 +1,972 @@
+@font-face{font-family:"Board XiHei";src:url("/board-fonts/xihei.ttf") format("truetype");font-display:swap}
+body[data-public-board]{font-family:"Board XiHei",system-ui,sans-serif;font-synthesis:weight}
+/* The guest Board only: warm plaster, ivory paper, ink. Accent stays out of the grid. */
+body[data-public-board]{
+ --ink:#29221f;
+ --muted:#655952;
+ --line:#d6ccc1;
+ --grid:#ddd3c8;
+ --surface:#f2ede6;
+ --page:#dbd5cf;
+ --lemon:#e8d5c2;
+ --print:#e8ddc7;
+ --video:#eadde1;
+ --board-paper:#f2ede6;
+ --board-paper-deep:#e8dfd5;
+ --board-control:#e6dcd1;
+ --board-tint:#f7f1eb;
+ --board-focus:#77523b;
+ min-height:100vh;
+ background:
+   radial-gradient(ellipse 480px 230px at 72% 135px,#e5bc9c88 0%,transparent 76%),
+   linear-gradient(180deg,#d9d3cd 0,#e3ddd6 530px);
+ color:var(--ink);
+}
+body[data-public-board] .brand>span,
+body[data-public-board] :is(.calendar-title,.week-corner,.week-hours,.peek-label,.calendar-footnote,.revision){color:var(--muted)}
+body[data-public-board] .topbar nav a[aria-current],
+body[data-public-board] .topbar nav a:hover{background:var(--board-control)}
+ background:var(--board-tint);border-color:#cbbeb1;color:var(--ink);
+}
+body[data-public-board] :is(.calendar-scroll,.week-dayhead,.week-lane,.pending-panel,.session-dialog,.image-preview-dialog){
+ background-color:var(--board-paper);border-color:var(--line);
+}
+body[data-public-board] .week-dayhead.today .dayhead-inner,
+body[data-public-board] .calendar-date.today{background:#e8d2bf}
+body[data-public-board] :is(.day-count,.calendar-weekdays){background:var(--board-paper);color:var(--muted)}
+body[data-public-board] .calendar-day{background:var(--board-paper);border-color:var(--grid)}
+body[data-public-board] .calendar-day.outside-month{background:#ebe3da;color:var(--muted)}
+body[data-public-board] .calendar-date[aria-pressed=true]{background:var(--board-paper-deep)}
+body[data-public-board] :is(.session-top,.text-button){color:#59493f}
+body[data-public-board] :is(.session-peek,.detail-list){background:var(--board-tint)}
+body[data-public-board] .session-card.is-open::after{border-color:#d5c7bb;box-shadow:0 5px 18px #513c2b29}
+body[data-public-board] :is(.session-dialog,.image-preview-dialog)::backdrop{background:#392a2280}
+body[data-public-board] .session-card{border-color:#cdbda8}
+body[data-public-board] .session-card.video{border-color:#d3bdc5}
+body[data-public-board] .session-card.state-live{border-color:#b26f32}
+body[data-public-board] .session-card.state-blocked{border-color:#bb7668}
+body[data-public-board] .status-badge.scheduled{background:#f0e7dd;color:#554539}
+body[data-public-board] .status-badge.live{background:#f8e1bf;color:#763e13}
+body[data-public-board] .status-badge.blocked{background:#f1dcd5;color:#7d352b}
+body[data-public-board] .status-badge.completed{background:#e1e9d7;color:#3d563b}
+body[data-public-board] .legend-print{background:#d8c4a0}
+body[data-public-board] .legend-video{background:#d3bac6}
+ background:var(--board-tint);border-color:#cbbeb1;color:var(--ink)
+}
+body[data-public-board] :is(button,a,input,[tabindex]):focus-visible{outline-color:var(--board-focus)}
+
+/* Give the calendar just one step more light than the conversation. */
+body[data-public-board] .calendar-scroll{
+ --calendar-paper:#f5f0e9;
+ background-color:var(--calendar-paper);
+}
+body[data-public-board] .calendar-scroll :is(.week-dayhead,.week-lane,.calendar-day,.calendar-weekdays,.day-count){
+ background-color:var(--calendar-paper);
+}
+body[data-public-board] .calendar-scroll .calendar-day.outside-month{background-color:#ede5dd}
+
+/* Blush on the lower-left background only. Paper surfaces stay opaque. */
+body[data-public-board]{isolation:isolate}
+body[data-public-board]::before{
+ content:"";
+ position:fixed;
+ z-index:-1;
+ inset:0;
+ pointer-events:none;
+ background:radial-gradient(
+   ellipse clamp(235px,34vw,510px) clamp(190px,32vh,360px) at 3% 98%,
+   rgb(249 194 217 / 36%) 0%,
+   rgb(246 202 221 / 18%) 37%,
+   rgb(246 202 221 / 0%) 100%
+ );
+}
+
+/* Fit a 1080p work screen after its browser/UI chrome, not a raw 1080px canvas. */
+body[data-public-board] .week-calendar{--board-hour:64px}
+@media(min-width:1181px){
+ body[data-public-board] .week-calendar{
+  --board-hour:clamp(48px,calc((100dvh - 330px) / 9),72px);
+  grid-template-rows:68px var(--timeline-height);
+ }
+ body[data-public-board] .week-corner{padding-top:25px}
+ body[data-public-board] .week-lane{
+  background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--board-hour) - 1px),var(--grid) calc(var(--board-hour) - 1px),var(--grid) var(--board-hour));
+ }
+ body[data-public-board] .week-hours .week-hour-end{transform:translateY(-100%)}
+ body[data-public-board] .week-session.compact-time-card:not(.is-open) .session-summary{
+  padding:1px 4px;gap:0;justify-content:center;
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.is-open) .session-summary .status-badge{display:none}
+ body[data-public-board] .week-session.compact-time-card:not(.is-open) .session-top{line-height:1}
+ body[data-public-board] .week-session.compact-time-card:not(.is-open) .session-name{font-size:11px;line-height:1.1}
+ body[data-public-board] .calendar-weekdays{height:38px}
+ body[data-public-board] .calendar-day{min-height:clamp(62px,calc((100dvh - 382px)/6),98px);padding:6px 6px 8px}
+ body[data-public-board] .calendar-date{min-width:28px;min-height:28px;margin-bottom:2px}
+ body[data-public-board] .month-session .session-summary{min-height:44px;padding:3px 6px;gap:0}
+ body[data-public-board] .month-session .session-name{font-size:12px;line-height:1.3}
+ body[data-public-board] .month-session .session-top{font-size:10px;line-height:1.2}
+ body[data-public-board] .month-session .status-badge{padding:0 5px;line-height:1.2}
+}
+@media(min-width:761px) and (max-width:1180px){
+ body[data-public-board] .week-hours .week-hour-end{transform:translateY(-100%)}
+}
+@media(min-width:1181px){
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-summary{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
+  align-content:center;align-items:center;column-gap:2px;
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{grid-column:1/-1;grid-row:2}
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .status-badge{
+  display:inline-flex;grid-column:2;grid-row:1;line-height:1;font-size:8px;padding:0 3px;
+ }
+}
+
+/* Names and dates should be read before the grid. Use the header's whitespace, not smaller type. */
+@media(min-width:1181px){
+ body[data-public-board] .topbar{padding-block:14px}
+ body[data-public-board] .board-shell{margin-top:14px}
+ body[data-public-board] .board-heading{margin-bottom:14px}
+ body[data-public-board] .week-calendar{
+  --board-hour:clamp(48px,calc((100dvh - 303px) / 9),76px);
+  grid-template-rows:80px var(--timeline-height);
+ }
+ body[data-public-board] .calendar-scroll{--grid:#e5dbd0}
+ body[data-public-board] .week-corner{padding-top:30px}
+ body[data-public-board] .week-dayhead{padding:5px 4px;border-bottom-color:var(--line)}
+ body[data-public-board] .dayhead-inner{padding:4px 2px;border-radius:12px}
+ body[data-public-board] .dayhead-inner strong{font-size:25px;line-height:1.1;margin-top:1px}
+ body[data-public-board] .dayhead-inner>span{font-size:12px;line-height:1.2}
+ body[data-public-board] .dayhead-inner .day-count{
+  position:static;min-height:13px;padding:0;margin-top:1px;background:none;color:#645044;font-size:10px;line-height:13px;
+ }
+ body[data-public-board] .dayhead-inner:not(:has(.day-count))::after{content:"";height:14px}
+ body[data-public-board] .week-dayhead.today .dayhead-inner{background:#ead9ca}
+ body[data-public-board] .week-hours{font-size:12px}
+ body[data-public-board] .week-session:not(.is-open){border-radius:7px;border-inline-start-width:3px}
+ body[data-public-board] .week-session:not(.is-open)::before{display:none}
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-summary{
+  padding:1px 5px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
+  align-content:center;align-items:center;column-gap:3px;row-gap:1px;
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{
+  grid-column:1/-1;grid-row:1;font-size:12px;line-height:1.08;text-overflow:ellipsis;white-space:nowrap;display:block;
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-top{
+  grid-column:1;grid-row:2;font-size:10px;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .status-badge{
+  grid-column:2;grid-row:2;font-size:9px;line-height:1.08;padding:0 2px;
+ }
+ body[data-public-board] .week-session:not(.is-open).state-blocked{border-inline-start-color:#9b5042}
+ body[data-public-board] .week-session:not(.is-open).state-live{border-inline-start-color:#9c622b}
+ body[data-public-board] .week-session:not(.is-open).state-completed{border-inline-start-color:#617d5c}
+ body[data-public-board] .calendar-date{font-size:15px;color:var(--ink)}
+ body[data-public-board] .outside-month .calendar-date{color:#81766d}
+}
+
+/* Room between the two panels, a readable two-line composer, and prompts in context. */
+ box-sizing:border-box;display:block;width:100%;min-height:66px;padding:9px 10px;
+ line-height:1.4;resize:vertical;
+}
+@media(min-width:1181px){
+ body[data-public-board] .board-layout{column-gap:32px}
+ body[data-public-board] .board-heading{max-width:calc(100% - 374px)}
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{
+  font-size:clamp(13px,calc(11px + .16vw),14px);line-height:1.08
+ }
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-top{
+  font-size:11px;line-height:1.05
+ }
+}
+@media(min-width:1181px) and (max-height:850px){
+ body[data-public-board] .week-session.compact-time-card:not(.session-ticket,.overlap-session,.is-open) .session-name{font-size:13px}
+}
+
+/* Hover enlarges into a layered preview without resizing the calendar cell. */
+body[data-public-board] .session-float{
+ position:fixed;inset:auto;margin:0;padding:0;
+ width:min(342px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);
+ overflow:auto;overscroll-behavior:contain;
+ color:#29221f;background:#e7dacfdd;
+ border:1px solid #fff8ee;border-radius:24px;
+ box-shadow:0 12px 34px #4738292e,0 2px 8px #4738291a;
+ backdrop-filter:blur(15px) saturate(1.05);
+}
+body[data-public-board] .session-float:popover-open{animation:session-float-in 170ms ease-out}
+@keyframes session-float-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+body[data-public-board] .session-float-header{
+ display:flex;justify-content:space-between;align-items:center;gap:8px;
+ padding:11px 16px;color:#5e4d42;font-size:12px
+}
+body[data-public-board] .session-float-header .status-badge{font-size:11px}
+body[data-public-board] .session-float-paper{
+ padding:15px 16px 14px;
+ background:linear-gradient(155deg,#fcf7ef,#f2e9df);border-block:1px solid #fff8f0;border-radius:19px;
+}
+body[data-public-board] .session-float-paper h3{
+ font-size:24px;line-height:1.18;font-weight:650;letter-spacing:-.021em;overflow-wrap:anywhere
+}
+body[data-public-board] .session-float-time{
+ margin-top:5px;font-size:16px;color:#45382f;font-variant-numeric:tabular-nums
+}
+body[data-public-board] .session-float-kind{margin-top:4px;color:#635449;font-size:12px}
+body[data-public-board] .session-float-brief{
+ margin-top:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:13px
+}
+body[data-public-board] .session-float-detail{
+ display:inline-flex;align-items:center;justify-content:center;width:100%;margin-top:12px;
+ min-height:40px;padding:7px 14px;border-radius:15px;background:#352923;color:#fff8ee;white-space:nowrap;
+}
+body[data-public-board] .session-float-footer{
+ padding:8px 16px 10px;color:#5e4d42;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+body[data-public-board] .has-floating-preview .session-summary{box-shadow:inset 0 0 0 1px #9c7160}
+@media(prefers-reduced-motion:reduce){body[data-public-board] .session-float:popover-open{animation:none}}
+body[data-public-board] .session-float{display:none}
+body[data-public-board] .session-float:popover-open{display:block}
+
+/* Full details live inside the card; the media rail only exists when a task has references. */
+body[data-public-board] .session-float{
+ width:min(680px,calc(100vw - 24px));
+}
+body[data-public-board] .session-float-paper{
+ padding:19px 20px 20px;
+ container-type:inline-size;
+ border-bottom:0;
+}
+body[data-public-board] .session-float-paper .session-detail-meta{
+ display:flex;flex-wrap:wrap;gap:4px 15px;margin:12px 0 14px;
+ padding-bottom:11px;border-bottom:1px solid #d9cec4;
+}
+body[data-public-board] .session-float-paper .detail-task{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:13px;
+ min-width:0;padding:11px 0;border-bottom:1px solid #ddd1c6;
+}
+body[data-public-board] .session-float-paper .detail-task:last-child{border-bottom:0;padding-bottom:2px}
+body[data-public-board] .session-float-paper .detail-task-copy{min-width:0}
+body[data-public-board] .session-float-paper .detail-task h3{font-size:16px;letter-spacing:0}
+body[data-public-board] .session-float-paper .detail-list{
+ grid-template-columns:76px minmax(0,1fr);gap:7px 10px;margin:8px 0 0;padding:0;background:none;
+}
+body[data-public-board] .session-float-paper .detail-list dd{overflow-wrap:anywhere}
+body[data-public-board] .session-float-paper .detail-task-media{
+ min-width:0;padding:10px 11px;border-radius:14px;border:1px solid #fdf9f3;
+ background:linear-gradient(140deg,#efe8e2,#eee3d7 76%,#e8dace);
+}
+body[data-public-board] .session-float-paper .detail-task-media h4{margin:0 0 8px;font-size:13px;color:#574738}
+body[data-public-board] .session-float-paper .reference-gallery .reference-zoom{
+ display:block;width:100%;padding:0;border:1px solid #d6cabd;border-radius:9px;background:#f7f1eb;cursor:zoom-in;
+}
+body[data-public-board] .session-float-paper .reference-gallery img{
+ width:100%;max-height:220px!important;object-fit:contain;border-radius:8px;
+}
+body[data-public-board] .session-float-paper .reference-gallery a{font-size:12px;text-decoration:underline}
+@container (min-width:510px){
+ body[data-public-board] .session-float-paper .detail-task.has-references{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);align-items:start}
+}
+body[data-public-board] .session-float-paper .session-detail-meta{margin-bottom:0}
+body[data-public-board] .session-float-paper .detail-task{border-top:0}
+body[data-public-board] .reference-lightbox{
+ width:min(780px,calc(100% - 28px));max-height:90dvh;overflow:auto;background:var(--board-paper)
+}
+body[data-public-board] .reference-lightbox img{
+ display:block;width:100%;height:auto;max-height:68dvh;object-fit:contain;margin:10px 0
+}
+body[data-public-board] .reference-lightbox a{display:inline-block;text-decoration:underline}
+
+/* In a two-column preview the user can scroll photos without moving the facts. */
+body[data-public-board] .session-float-paper .detail-task-media h4{
+ display:flex;justify-content:space-between;align-items:baseline;gap:5px
+}
+body[data-public-board] .session-float-paper .detail-media-count{
+ font-weight:400;color:var(--muted);font-size:11px;white-space:nowrap
+}
+body[data-public-board] .session-float-paper .reference-item{
+ display:grid;gap:5px;min-width:0
+}
+@container (min-width:510px){
+ body[data-public-board] .session-float-paper .detail-media-scroll{
+  max-height:clamp(184px,35dvh,292px);
+  padding:1px 5px 2px 1px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  overscroll-behavior-y:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#9d8878 #eee3d9;
+ }
+ body[data-public-board] .session-float-paper .detail-media-scroll:focus-visible{outline-offset:-1px}
+}
+
+/* Hero edition: editorial headline above one broad framed photo, not a 50/50 split. */
+body[data-public-board] .session-float.with-hero .session-float-paper{
+ background:var(--editorial-paper,#f6f4f1);
+ padding:20px 21px 16px;
+}
+body[data-public-board] .session-float.with-hero .session-float-paper>h3{
+ text-align:center;font-size:clamp(24px,4vw,33px);font-weight:650;
+ line-height:1.14;letter-spacing:-.026em;
+}
+body[data-public-board] .session-float.with-hero .session-float-time{
+ text-align:center;font-size:14px;color:#6a5140;margin:6px 0 10px;
+}
+body[data-public-board] .session-float.with-hero .session-float-paper .detail-task.has-references{
+ grid-template-columns:minmax(0,1fr);gap:14px;
+}
+body[data-public-board] .session-float.with-hero .detail-task-media{
+ background:#f8f0e5;border:1px solid #fffaf1;
+ border-radius:20px;padding:9px 10px 8px;
+ box-shadow:0 0 0 1px #dccfc1;
+}
+body[data-public-board] .session-float.with-hero .detail-task-media .reference-zoom{
+ border:0;border-radius:13px;background:#e8dfd5;overflow:hidden;
+}
+body[data-public-board] .session-float.with-hero .detail-task-media img{
+ max-height:clamp(210px,38dvh,326px)!important;object-fit:contain;border-radius:0;
+}
+body[data-public-board] .session-float.with-hero .detail-media-scroll{
+ max-height:clamp(245px,43dvh,363px);
+ overflow-y:auto;overflow-x:hidden;
+ overscroll-behavior-y:contain;
+ scrollbar-width:thin;scrollbar-color:#9d8878 #eee3d9;
+}
+body[data-public-board] .session-float.with-hero .session-detail-meta{
+ border-bottom:0;border-top:1px solid #d9cec4;margin:11px 0 0;padding:8px 0 0;
+}
+
+/* Reference 3: warm ivory rim, white editorial mast, one photo and a small lower notch. */
+body[data-public-board] .reference-three{
+ --editorial-paper:#f6f4f1;
+ background:var(--editorial-paper);
+ border:7px solid #eee6da;
+ border-radius:26px;
+}
+body[data-public-board] .session-float.reference-three{box-shadow:0 14px 34px #4738292b,0 2px 7px #47382917}
+body[data-public-board] .reference-three .session-float-paper{
+ padding:0 13px 10px;background:var(--editorial-paper);border:0;border-radius:18px;container-type:inline-size;
+}
+body[data-public-board] .reference-three .session-hero-mast{
+ display:grid;justify-items:center;text-align:center;padding:34px 13px 30px;gap:9px
+}
+body[data-public-board] .reference-three .session-hero-eyebrow{
+ display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:5px 8px;
+ color:#63574e;font-size:11px;letter-spacing:.06em
+}
+body[data-public-board] .reference-three .session-hero-eyebrow time{font-variant-numeric:tabular-nums}
+body[data-public-board] .reference-three .session-hero-eyebrow .status-badge{font-size:10px}
+body[data-public-board] .reference-three .session-hero-mast h3{
+ max-width:18ch;text-wrap:balance;margin:0;color:#181612;
+ font-size:clamp(29px,7.2cqi,47px);font-weight:750;line-height:1.06;letter-spacing:-.045em
+}
+body[data-public-board] .reference-three .session-float-time{margin:0;color:#655a50;font-size:14px}
+body[data-public-board] .reference-three .session-hero-zoom{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;
+ min-height:31px;padding:3px 4px 3px 11px;margin-top:2px;
+ border:1px solid #1e1b18;border-radius:20px;background:#1e1b18;color:#fdf9f3;font-size:11px;
+}
+body[data-public-board] .reference-three .session-hero-zoom-arrow{
+ display:inline-grid;place-items:center;width:22px;height:22px;
+ border-radius:50%;background:#fff;color:#1e1b18;font-size:13px;line-height:1
+}
+body[data-public-board] .reference-three .session-cover{
+ position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1.6;max-height:52dvh;
+ border-radius:19px;background:var(--editorial-paper);touch-action:pan-y pinch-zoom;
+}
+body[data-public-board] .reference-three .session-cover .reference-gallery,
+body[data-public-board] .reference-three .session-cover .reference-item{height:100%;min-height:0}
+body[data-public-board] .reference-three .session-cover [hidden]{display:none!important}
+body[data-public-board] .reference-three .session-cover .reference-gallery .reference-zoom{
+ height:100%;width:100%;min-height:0;border:0;background:none;border-radius:0;box-shadow:none;padding:0;cursor:zoom-in;
+}
+body[data-public-board] .reference-three .session-cover .reference-zoom:focus-visible{outline-offset:-3px}
+body[data-public-board] .reference-three .session-cover .reference-gallery img{
+ width:100%;height:100%!important;max-height:none!important;object-fit:contain;border-radius:0
+}
+body[data-public-board] .reference-three .session-cover .reference-item>a{position:absolute;top:8px;right:10px;max-width:75%;padding:4px 8px;border-radius:14px;background:var(--editorial-paper);opacity:0}
+body[data-public-board] .reference-three .session-cover .reference-item:not(:has(.reference-zoom))>a,
+body[data-public-board] .reference-three .session-cover .reference-item>a:focus-visible{opacity:1}
+body[data-public-board] .reference-three .session-cover-controls{
+ position:absolute;left:50%;bottom:0;translate:-50% 0;display:flex;align-items:center;gap:3px;
+ background:var(--editorial-paper);color:#221d19;padding:4px 12px 0;border-radius:30px 30px 0 0;
+}
+body[data-public-board] .reference-three .session-cover-controls::before,
+body[data-public-board] .reference-three .session-cover-controls::after{
+ content:'';position:absolute;bottom:0;width:13px;height:13px;pointer-events:none;
+}
+body[data-public-board] .reference-three .session-cover-controls::before{right:100%;background:radial-gradient(circle at 0 0,transparent 12.5px,var(--editorial-paper) 13px)}
+body[data-public-board] .reference-three .session-cover-controls::after{left:100%;background:radial-gradient(circle at 100% 0,transparent 12.5px,var(--editorial-paper) 13px)}
+body[data-public-board] .reference-three .session-cover-nav{
+ display:grid;place-items:center;width:42px;height:37px;padding:0;line-height:1;
+ border:0;border-radius:20px;color:inherit;background:transparent;font-size:26px;
+}
+body[data-public-board] .reference-three .session-cover-nav:hover{background:#efe9e0}
+body[data-public-board] .reference-three .session-cover-count{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+body[data-public-board] .reference-three .session-editorial-details{
+ margin-top:12px;border-top:1px solid #e8e0d6;
+}
+body[data-public-board] .reference-three .session-editorial-summary{
+ list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:43px;
+ cursor:pointer;padding:0 7px;color:#483e35;font-size:13px;
+}
+body[data-public-board] .reference-three .session-editorial-summary::-webkit-details-marker{display:none}
+body[data-public-board] .reference-three .session-editorial-chevron{
+ display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#f2ece4;font-size:15px
+}
+body[data-public-board] .reference-three .session-editorial-details[open] .session-editorial-chevron{rotate:180deg}
+body[data-public-board] .reference-three .session-editorial-info{padding:0 7px 8px}
+body[data-public-board] .session-editorial-dialog{padding:10px;width:min(710px,calc(100% - 20px))}
+body[data-public-board] .session-editorial-dialog .reference-three{border-width:5px;border-radius:20px}
+@media(max-width:760px){
+ body[data-public-board] .reference-three .session-hero-mast{padding:21px 9px 21px;gap:8px}
+ body[data-public-board] .reference-three .session-float-paper{padding-inline:9px}
+ body[data-public-board] .reference-three .session-cover{border-radius:14px}
+ body[data-public-board] .reference-three .session-cover-nav{width:44px;height:44px}
+}
+
+/* A single paper surface on touch; a subtle image-derived matte replaces the blank gutters. */
+body[data-public-board] .reference-three .session-cover::before{
+ content:'';position:absolute;inset:-14px;z-index:-1;pointer-events:none;
+ background:var(--cover-matte,none) center/cover no-repeat;
+ filter:blur(24px) saturate(.84);opacity:.68;
+}
+body[data-public-board] .reference-three .session-cover .reference-gallery img{position:relative}
+body[data-public-board] .reference-three .session-cover-controls{
+ box-shadow:0 -1px 0 #ffffff40
+}
+body[data-public-board] .reference-three .session-cover-count{
+ min-width:3.2em;text-align:center;color:#534940
+}
+body[data-public-board] .session-editorial-dialog{
+ position:fixed;padding:0;background:#fdfcfa;border:7px solid #eee6da;border-radius:25px;
+ box-shadow:0 18px 54px #392a2236;
+}
+body[data-public-board] .session-editorial-dialog .dialog-heading{
+ position:absolute;top:5px;right:5px;margin:0;z-index:3;padding:0;border:0
+}
+body[data-public-board] .session-editorial-dialog .dialog-heading h2{
+ position:absolute;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap
+}
+body[data-public-board] .session-editorial-dialog #close-session{
+ display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;
+ box-shadow:none;background:transparent;color:#4f463d;font-size:0
+}
+body[data-public-board] .session-editorial-dialog #close-session::before{
+ content:'×';font:22px/1 system-ui
+}
+body[data-public-board] .session-editorial-dialog #close-session:hover{background:#efe9e0}
+body[data-public-board] .session-editorial-dialog .reference-three{border:0}
+body[data-public-board] .session-editorial-dialog .session-hero-mast{padding-top:32px}
+@media(max-width:760px){
+ body[data-public-board] .session-editorial-dialog{width:min(100% - 24px,520px);border-width:6px}
+ body[data-public-board] .session-editorial-dialog .session-hero-mast{padding:34px 14px 24px}
+}
+
+/* Give the arrows their own columns, outside the uncropped photo. */
+body[data-public-board] .reference-three .session-cover-frame{--photo-control:42px;--photo-gap:8px}
+body[data-public-board] .reference-three .session-cover-frame.has-pagination{
+ display:grid;grid-template-columns:var(--photo-control) minmax(0,1fr) var(--photo-control);
+ grid-template-rows:auto auto;align-items:center;column-gap:var(--photo-gap);row-gap:7px
+}
+body[data-public-board] .reference-three .session-cover-frame.has-pagination .session-cover{grid-area:1/2;min-width:0}
+body[data-public-board] .reference-three .session-cover-frame .session-cover-nav{
+ box-sizing:border-box;width:var(--photo-control);height:44px;border:1px solid #e7ded2;background:#f8f4ed;
+ color:#312a23;box-shadow:0 2px 5px #4738290c;line-height:1
+}
+body[data-public-board] .reference-three .session-cover-frame .session-cover-nav.prev{grid-area:1/1}
+body[data-public-board] .reference-three .session-cover-frame .session-cover-nav.next{grid-area:1/3}
+body[data-public-board] .reference-three .session-cover-frame .session-cover-nav:hover{background:#efe5d9}
+body[data-public-board] .reference-three .session-cover-frame .session-cover-count{
+ grid-area:2/2;font-size:11px;letter-spacing:.08em;text-align:center
+}
+body[data-public-board] .reference-three .session-editorial-info{padding-top:12px}
+body[data-public-board] .session-editorial-task+.session-editorial-task{margin-top:14px;padding-top:13px;border-top:1px solid #e7ded3}
+body[data-public-board] .session-editorial-task h4{font-size:13px;line-height:1.35;color:#392f26;margin:0 0 5px}
+body[data-public-board] .session-editorial-facts{
+ display:grid;grid-template-columns:1.18fr 1fr 1fr;gap:9px;margin:0 0 14px;
+ padding:11px 12px;border:1px solid #eae1d5;border-radius:11px;background:#f7f2eb
+}
+body[data-public-board] .session-editorial-fact{min-width:0}
+body[data-public-board] .session-editorial-fact+.session-editorial-fact{border-left:1px solid #e8dfd5;padding-left:9px}
+body[data-public-board] .session-editorial-fact dt{font-size:11px;color:#605347;margin-bottom:4px}
+body[data-public-board] .session-editorial-fact dd{margin:0;color:#241c16;font-size:13px;font-weight:650;overflow-wrap:anywhere}
+body[data-public-board] .session-editorial-extra{display:grid;gap:5px;color:#4c4037;font-size:13px}
+body[data-public-board] .session-editorial-extra h4{margin:5px 0 0}
+body[data-public-board] .session-editorial-line{margin:0}
+body[data-public-board] .session-editorial-requirements{margin:0;padding-inline-start:20px}
+body[data-public-board] .session-editorial-dialog{overscroll-behavior:contain}
+@media(max-width:760px){
+ body[data-public-board] .session-editorial-dialog{max-height:calc(100dvh - 20px)}
+ body[data-public-board] .reference-three .session-cover-frame{--photo-control:34px;--photo-gap:5px}
+ body[data-public-board] .reference-three .session-cover-frame .session-cover-nav{font-size:22px}
+ body[data-public-board] .session-editorial-facts{padding:9px 7px;gap:6px}
+ body[data-public-board] .session-editorial-fact+.session-editorial-fact{padding-left:6px}
+}
+@media(max-height:950px){
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-hero-mast{padding-block:15px 16px;gap:6px}
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-hero-mast h3{font-size:clamp(25px,6.8cqi,36px)}
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-cover{max-height:clamp(108px,calc(100dvh - 570px),352px)}
+ body[data-public-board] .reference-three .session-editorial-details{margin-top:8px}
+ body[data-public-board] .reference-three .session-editorial-details .session-editorial-facts{margin-bottom:10px;padding-block:8px}
+ body[data-public-board] .reference-three .session-editorial-details .session-editorial-extra{gap:3px}
+ @media(max-width:760px){
+  body[data-public-board] .reference-three:has(.session-editorial-details) .session-hero-mast{padding-top:25px;padding-bottom:13px}
+  body[data-public-board] .reference-three:has(.session-editorial-details) .session-cover{max-height:clamp(92px,calc(100dvh - 475px),208px)}
+ }
+}
+@media(max-width:760px) and (max-height:650px){
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-cover{max-height:clamp(88px,calc(100dvh - 508px),142px)}
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-hero-mast{padding-top:19px;padding-bottom:11px}
+}
+
+/* R19: readable text first, one centered photo and its controls below. */
+body[data-public-board] .reference-three .session-hero-mast{
+ padding:22px 16px 15px;gap:8px
+}
+body[data-public-board] .reference-three .session-hero-eyebrow{
+ font-size:12px;letter-spacing:0;gap:6px 8px
+}
+body[data-public-board] .session-hero-slot{font-variant-numeric:tabular-nums}
+body[data-public-board] .reference-three .session-editorial-info{
+ border-top:0;margin:0;padding:0 7px 9px
+}
+body[data-public-board] .reference-three .session-editorial-facts{margin-bottom:11px}
+body[data-public-board] .session-editorial-extra p,.session-editorial-requirements{line-height:1.45}
+body[data-public-board] .reference-three .session-cover-actions{
+ display:flex;justify-content:center;padding:4px 0 8px;border-top:1px solid #e8e0d6
+}
+body[data-public-board] .reference-three .session-cover-frame{
+ --cover-limit:52dvh;--cover-controls:0px;
+ inline-size:min(100%,calc(1.6 * var(--cover-limit) + var(--cover-controls)));
+ margin-inline:auto;margin-bottom:2px
+}
+body[data-public-board] .reference-three .session-cover-frame.has-pagination{
+ --cover-controls:calc(2 * var(--photo-control) + 2 * var(--photo-gap))
+}
+body[data-public-board] .reference-three .session-cover-frame .session-cover{
+ inline-size:100%;max-height:var(--cover-limit);justify-self:center
+}
+@media(min-width:761px){
+ body[data-public-board] .reference-three .session-editorial-extra{
+  grid-template-columns:1.2fr 1fr;grid-template-rows:auto 1fr;column-gap:18px
+ }
+ body[data-public-board] .reference-three .session-editorial-needs{grid-area:1/1/3/2}
+ body[data-public-board] .reference-three .session-editorial-place{grid-area:1/2}
+ body[data-public-board] .reference-three .session-editorial-preparation{grid-area:2/2}
+}
+@media(max-height:950px){
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-cover-frame{
+  --cover-limit:clamp(108px,calc(100dvh - 470px),352px)
+ }
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-hero-mast{
+  padding-block:16px 12px
+ }
+}
+@media(max-width:760px){
+ body[data-public-board] .reference-three .session-editorial-facts{
+  grid-template-columns:1fr 1fr;row-gap:6px;padding:8px 10px
+ }
+ body[data-public-board] .reference-three .session-editorial-fact:first-child{
+  grid-column:1/-1;padding-bottom:6px;border-bottom:1px solid #e8dfd5
+ }
+ body[data-public-board] .reference-three .session-editorial-fact:nth-child(2){border-left:0;padding-left:0}
+ body[data-public-board] .reference-three:has(.session-editorial-details) .session-cover-frame{
+  --cover-limit:clamp(90px,calc(100dvh - 510px),200px)
+ }
+ body[data-public-board] .session-editorial-dialog .reference-three:has(.session-editorial-details) .session-hero-mast{
+  padding-top:24px;padding-bottom:11px
+ }
+}
+
+/* R20: an editorial brief, not a stack of boxed form sections. */
+body[data-public-board] .reference-three .session-editorial-info{padding:0 8px 8px}
+body[data-public-board] .reference-three .session-hero-eyebrow{color:#51463d}
+body[data-public-board] .reference-three .session-editorial-facts{
+ grid-template-columns:1.25fr 1fr 1fr 1.1fr;gap:12px;
+ padding:12px 0 11px;margin:0;border:0;border-block:1px solid #e7ded4;border-radius:0;background:none
+}
+body[data-public-board] .reference-three .session-editorial-fact:is(:first-child,:nth-child(2),:nth-child(3),:last-child){
+ grid-column:auto;padding:0;border:0;margin:0
+}
+body[data-public-board] .reference-three .session-editorial-fact dt{
+ color:#63554a;font-size:11px;font-weight:500;margin:0 0 4px;line-height:1.35
+}
+body[data-public-board] .reference-three .session-editorial-fact dd{
+ font-size:14px;font-weight:650;line-height:1.35;color:#291f18
+}
+body[data-public-board] .reference-three .session-editorial-extra{
+ display:flex;flex-direction:column;gap:7px;padding:10px 0 5px;
+ color:#352a21;font-size:14px;line-height:1.45
+}
+body[data-public-board] .reference-three .session-brief-line{
+ display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;gap:3px 12px
+}
+body[data-public-board] .reference-three .session-brief-line>h4{
+ color:#63554a;font-size:12px;font-weight:600;line-height:1.35;margin:0
+}
+body[data-public-board] .reference-three .session-editorial-requirements{
+ list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:3px 12px
+}
+body[data-public-board] .reference-three .session-editorial-requirements li{
+ display:flex;gap:5px;min-width:0;max-width:100%;overflow-wrap:anywhere
+}
+body[data-public-board] .reference-three .session-editorial-requirements li::before{content:'·';color:#856d5b}
+body[data-public-board] .reference-three .session-editorial-preparation p{overflow-wrap:anywhere}
+@media(max-width:760px){
+ body[data-public-board] .reference-three .session-editorial-info{padding-inline:6px}
+ body[data-public-board] .reference-three .session-editorial-facts{
+  grid-template-columns:minmax(0,1fr);gap:5px;padding:9px 0
+ }
+ body[data-public-board] .reference-three .session-editorial-fact,
+ body[data-public-board] .reference-three .session-brief-line{
+  display:grid;grid-template-columns:68px minmax(0,1fr);align-items:baseline;gap:8px
+ }
+ body[data-public-board] .reference-three .session-editorial-fact dt{margin:0;font-size:12px}
+ body[data-public-board] .reference-three .session-editorial-fact dd{font-size:14px}
+ body[data-public-board] .reference-three .session-editorial-extra{row-gap:8px;padding-block:9px 2px}
+}
+
+/* R21 visitor poster: public name, planned time and a non-interactive text status. */
+body[data-public-board] .reference-three .visitor-card .session-hero-mast{padding:29px 14px 19px;gap:9px}
+body[data-public-board] .reference-three .visitor-card-kind{
+ margin:0;color:#665746;font-size:11px;letter-spacing:.14em;line-height:1.4
+}
+body[data-public-board] .reference-three .visitor-card-when{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px 12px;
+ color:#342a22;font-size:14px;line-height:1.4
+}
+body[data-public-board] .reference-three .visitor-card-range{
+ font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap
+}
+body[data-public-board] .reference-three .visitor-card-when .status-badge{font-size:11px;font-weight:550}
+body[data-public-board] .reference-three .visitor-card-time-label{font-size:11px;color:#6c5d50;margin:0}
+body[data-public-board] .reference-three .visitor-card .session-cover-actions{border-top:0;padding:0 0 11px}
+body[data-public-board] .reference-three .visitor-card-no-image .session-hero-mast{padding-bottom:26px}
+@media(max-width:760px){
+ body[data-public-board] .session-editorial-dialog .reference-three .visitor-card .session-hero-mast{padding-top:25px}
+ body[data-public-board] .reference-three .visitor-card-when{font-size:13px;gap:5px 8px}
+}
+
+/* R22: use the real regular XiHei cut; numerals have a separate, legible emphasis. */
+body[data-public-board] .reference-three .visitor-card .session-hero-mast h3{
+ font-family:"Board XiHei",system-ui,sans-serif;font-synthesis:none;
+ font-size:clamp(27px,6.7cqi,43px);font-weight:400;line-height:1.18;
+ letter-spacing:.012em;color:#251e18
+}
+body[data-public-board] .reference-three .visitor-card .visitor-card-kind{
+ font-size:12px;letter-spacing:.075em;font-weight:400;color:#5f4e3e
+}
+body[data-public-board] .reference-three .visitor-card .visitor-card-when{
+ font-size:15px;line-height:1.4;color:#3b3027
+}
+body[data-public-board] .reference-three .visitor-card .visitor-card-range{
+ font-family:system-ui,sans-serif;font-weight:650;font-size:17px;
+ font-variant-numeric:tabular-nums;letter-spacing:.005em;color:#2b2119
+}
+body[data-public-board] .reference-three .session-float-paper.visitor-card .visitor-card-when .status-badge{
+ font-size:12px;font-weight:500;font-synthesis:none;line-height:1.25;padding:3px 7px
+}
+body[data-public-board] .reference-three .visitor-card .visitor-card-time-label{
+ font-size:12px;line-height:1.35;color:#65564a
+}
+@media(max-width:760px){
+ body[data-public-board] .reference-three .visitor-card .visitor-card-when{font-size:14px}
+ body[data-public-board] .reference-three .visitor-card .visitor-card-range{font-size:16px}
+}
+
+/* Visitor preview trial: a warm editorial panel beside one uninterrupted image. */
+body[data-public-board] .session-float.reference-three:has(.visitor-card-with-image){padding:4px}
+
+body[data-public-board] .reference-three .visitor-card-with-image{padding:0}
+body[data-public-board] .reference-three .visitor-bento{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:3px;
+ overflow:hidden;border-radius:18px;
+}
+body[data-public-board] .reference-three .visitor-bento-media{
+ min-width:0;display:flex;flex-direction:column;justify-content:center;
+ border-radius:15px;padding:7px 7px 1px;
+}
+body[data-public-board] .reference-three .visitor-bento-media .session-cover-frame{
+ inline-size:100%;margin-block:0;
+}
+body[data-public-board] .reference-three .visitor-bento-media .session-cover{
+ border-radius:11px;
+}
+body[data-public-board] .reference-three .visitor-card .visitor-bento-media .session-cover-actions{
+ padding:5px 0 7px;
+}
+@container (min-width: 535px){
+ body[data-public-board] .reference-three .visitor-bento{
+  grid-template-columns:minmax(0, 2fr) minmax(0, 3fr);
+  gap:0;padding:3px;border-radius:18px;
+ }
+ body[data-public-board] .reference-three .visitor-card .visitor-bento .session-hero-mast{
+  border-radius:0;text-align:left;justify-items:start;align-content:center;
+  padding:23px clamp(16px,3.8cqi,29px);gap:11px;
+ }
+ body[data-public-board] .reference-three .visitor-bento .session-hero-mast h3{
+  font-size:clamp(27px,5.4cqi,40px);text-wrap:pretty;
+ }
+ body[data-public-board] .reference-three .visitor-bento .visitor-card-when{
+  display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;justify-content:stretch;gap:5px;padding-top:11px;border-top:1px solid var(--line);
+  inline-size:100%;
+ }
+ body[data-public-board] .reference-three .visitor-bento .visitor-card-range{font-size:19px}
+ body[data-public-board] .reference-three .visitor-bento .visitor-card-when .status-badge{
+  grid-row:3; margin-top:3px;
+ }
+ body[data-public-board] .reference-three .visitor-bento-media{
+  border-radius:13px;padding:8px 8px 0;
+ }
+ body[data-public-board] .reference-three .visitor-bento-media .session-cover{aspect-ratio:1.42}
+ body[data-public-board] .reference-three .visitor-bento-media .session-cover::before{opacity:.38}
+}
+
+/* One Board palette: the photo and meaningful status are the only accents. */
+body[data-public-board] .reference-three .visitor-bento :is(.visitor-card-kind,.visitor-card-time-label){
+ color:var(--muted);
+}
+body[data-public-board] .reference-three .visitor-bento .session-hero-mast :is(h3,.visitor-card-range){color:var(--ink)}
+body[data-public-board] .reference-three .visitor-bento-media .session-cover::before{display:none}
+body[data-public-board] .reference-three .visitor-bento-media :is(.session-hero-zoom,.session-cover-frame .session-cover-nav){
+ background:var(--board-tint);border-color:var(--line);color:var(--ink);box-shadow:none;
+}
+body[data-public-board] .reference-three .visitor-bento-media .session-hero-zoom-arrow{
+ background:var(--board-control);color:var(--ink)
+}
+body[data-public-board] .reference-three .visitor-bento-media :is(.session-hero-zoom,.session-cover-frame .session-cover-nav):hover{
+ background:var(--board-control);
+}
+
+/* Reserve the generous desktop scale for the floating photo preview. */
+@media(min-width:761px){
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento{
+  grid-template-columns:minmax(0, .91fr) minmax(0, 1.69fr);
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento-media .session-cover-frame{
+  --cover-limit:70dvh;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento-media .session-cover{
+  aspect-ratio:1.27;
+ }
+}
+
+/* Editorial hierarchy for the desktop photo card. Use the existing Board colors and typefaces. */
+@container (min-width: 640px){
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-card .visitor-bento .session-hero-mast{
+  padding:26px clamp(20px,3.05cqi,34px);gap:0;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-kind{
+  font-size:13px;line-height:1.4;letter-spacing:.085em;margin:0 0 9px;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .session-hero-mast h3{
+  font-size:clamp(31px,4.65cqi,48px);line-height:1.16;letter-spacing:.012em;
+  max-inline-size:100%;overflow-wrap:anywhere;text-wrap:pretty;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when{
+  grid-template-columns:minmax(0,1fr) auto;align-items:center;align-content:start;
+  gap:8px 8px;margin-top:20px;padding-top:14px;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when time{
+  grid-area:1 / 1;font-size:14px;line-height:1.35;color:var(--muted);
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when .status-badge{
+  grid-area:1 / 2;justify-self:end;margin:0;font-size:12px;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-when .visitor-card-range{
+  grid-area:2 / 1 / 3 / -1;font-size:clamp(23px,3.0cqi,32px);
+  line-height:1.12;font-weight:620;letter-spacing:-.018em;
+ }
+ body[data-public-board] .session-float.reference-three.with-hero .visitor-bento .visitor-card-time-label{
+  margin-top:7px;font-size:12px;line-height:1.4;
+ }
+}
+
+
+/* Single opaque paper surface for all large previews, with or without media. */
+body[data-public-board] :is(.session-float.reference-three,.session-editorial-dialog){
+ --editorial-paper:#f6f4f1;
+ background:var(--editorial-paper);
+ border-width:1px;
+ border-color:#d6cdbf;
+}
+body[data-public-board] .session-float.reference-three{
+ backdrop-filter:none;
+}
+body[data-public-board] .reference-three .visitor-card,
+body[data-public-board] .reference-three .visitor-card :is(.session-hero-mast,.visitor-bento,.visitor-bento-media,.session-cover){
+ background:var(--editorial-paper);
+}
+
+
+/* Visitor calendar tickets: no visible time or status text; full labels remain on the button. */
+body[data-public-board] .session-ticket::before{display:none}
+body[data-public-board] .session-ticket .session-summary{
+ display:block;padding:0;overflow:hidden;container-type:inline-size;
+}
+body[data-public-board] .session-ticket .session-summary:focus-visible{
+ outline:2px solid #755139;outline-offset:-2px;
+}
+body[data-public-board] .week-session.session-ticket .session-summary{container-type:size;block-size:100%}
+body[data-public-board] .month-session.session-ticket .session-summary{min-height:37px}
+body[data-public-board] .agenda-session.session-ticket .session-summary{min-height:0}
+body[data-public-board] .session-ticket .session-summary .status-badge{display:none}
+body[data-public-board] .session-ticket-grid{
+ box-sizing:border-box;display:grid;position:relative;
+ block-size:100%;min-width:0;overflow:hidden;
+ align-items:center;align-content:stretch;
+}
+body[data-public-board] .month-session.session-ticket .session-ticket-grid{min-block-size:37px}
+body[data-public-board] .agenda-session.session-ticket .session-ticket-grid{min-block-size:56px}
+body[data-public-board] .session-ticket .session-name{
+ grid-area:title;display:block;min-width:0;white-space:nowrap;
+ text-overflow:ellipsis;overflow:hidden;font-size:13px;line-height:14px;
+}
+body[data-public-board] .agenda-session.session-ticket .session-name{font-size:16px;line-height:21px}
+body[data-public-board] .session-ticket .ticket-type{
+ grid-area:type;font-size:13px;line-height:18px;color:#61554d;text-align:center;
+}
+
+/* Fixed Board V24: apricot / coral washes and read-only coal state glyphs. */
+body[data-public-board] .session-card.session-ticket{
+ --wash:rgba(208,190,162,.46);--wash-halo:rgba(227,213,187,.48);--mark:#665b4b;
+}
+body[data-public-board] .session-card.session-ticket.state-live{
+ --wash:rgba(221,143,66,.98);--wash-halo:rgba(238,186,122,.79);--mark:#293128;
+}
+body[data-public-board] .session-card.session-ticket.state-blocked{
+ --wash:rgba(210,94,88,.79);--wash-halo:rgba(244,185,169,.66);--mark:#302d28;
+}
+body[data-public-board] .session-card.session-ticket.state-completed{
+ --wash:rgba(135,167,136,.68);--wash-halo:rgba(193,222,180,.60);--mark:#3b5644;
+}
+body[data-public-board] .session-card.session-ticket.state-cancelled{
+ --wash:rgba(161,153,154,.64);--wash-halo:rgba(218,212,211,.68);--mark:#51494b;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session):not(.is-open){
+ background-color:#f9f8f4;
+ background-image:
+  radial-gradient(ellipse 78% 112% at 52% -5%,
+   var(--wash) 0%,color-mix(in srgb,var(--wash) 88%,transparent) 23%,
+   color-mix(in srgb,var(--wash) 49%,transparent) 48%,
+   color-mix(in srgb,var(--wash) 14%,transparent) 74%,transparent 96%),
+  radial-gradient(ellipse 98% 118% at 50% -5%,
+   var(--wash-halo) 0%,color-mix(in srgb,var(--wash-halo) 62%,transparent) 45%,
+   color-mix(in srgb,var(--wash-halo) 26%,transparent) 75%,transparent 100%);
+ background-size:100% 100%;background-position:center;background-repeat:no-repeat;
+ border:1px solid #ebe4d9;
+ border-radius:11px;
+ box-shadow:inset 0 1px 0 #fff9,0 1px 2px #39291b14;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid{
+ grid-template-columns:minmax(0,1fr);
+ grid-template-areas:"title";
+ padding-inline:7px 16px;
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+ grid-template-areas:"title" "type";
+ padding:12px 28px 10px 12px;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::before{
+ content:none;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::after{
+ content:"";position:absolute;inset:4px 5px auto auto;inline-size:8px;block-size:8px;
+ border-radius:50%;background:var(--mark);mask-image:none;pointer-events:none;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-name{
+ color:#2d2b24;font-weight:550;
+}
+@container (min-height: 44px){
+ body[data-public-board] .week-session.session-card.session-ticket .session-summary .session-name{
+  align-self:end;margin-block-end:7px;font-size:14px;
+ }
+ body[data-public-board] .week-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+  inset:6px 6px auto auto;inline-size:12px;block-size:12px;
+ }
+}
+@container (max-height: 27px){
+ body[data-public-board] .week-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+  inset-block-start:50%;transform:translateY(-50%);inline-size:6px;block-size:6px;
+ }
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid::after{
+ inset:8px 10px auto auto;inline-size:14px;block-size:14px;
+}
+
+/* Center content on the whole card. The read-only status glyph floats above. */
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid{
+ padding-inline:15px;
+ text-align:center;
+}
+body[data-public-board] .session-card.session-ticket:is(.week-session,.month-session,.agenda-session) .session-summary .session-name{
+ align-self:center;
+ margin-block:0;
+ text-align:center;
+}
+body[data-public-board] .session-card.session-ticket.state-live{--state-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2212%22%20fill%3D%22%23302d28%22%2F%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M9.5%207.8a.55.55%200%200%201%20.84-.46l6.2%204.2a.56.56%200%200%201%200%20.92l-6.2%204.2a.55.55%200%200%201-.84-.46z%22%2F%3E%3C%2Fsvg%3E")}
+body[data-public-board] .session-card.session-ticket.state-blocked{--state-glyph:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2212%22%20fill%3D%22%23302d28%22%2F%3E%3Crect%20fill%3D%22%23fff%22%20x%3D%228%22%20y%3D%227.5%22%20width%3D%222.8%22%20height%3D%229%22%20rx%3D%22.65%22%2F%3E%3Crect%20fill%3D%22%23fff%22%20x%3D%2213.2%22%20y%3D%227.5%22%20width%3D%222.8%22%20height%3D%229%22%20rx%3D%22.65%22%2F%3E%3C%2Fsvg%3E")}
+body[data-public-board] .session-card.session-ticket:is(.state-live,.state-blocked):is(.week-session,.month-session,.agenda-session) .session-summary .session-ticket-grid::after{
+ inline-size:14px;block-size:14px;
+ background:var(--state-glyph) center/contain no-repeat;
+}
+@container (min-height:44px){
+ body[data-public-board] .week-session.session-card.session-ticket:is(.state-live,.state-blocked) .session-summary .session-ticket-grid::after{
+  inline-size:18px;block-size:18px;
+ }
+}
+@container (max-height:27px){
+ body[data-public-board] .week-session.session-card.session-ticket:is(.state-live,.state-blocked) .session-summary .session-ticket-grid::after{
+  inline-size:11px;block-size:11px;
+ }
+}
+
+body[data-public-board] .board-layout{grid-template-columns:minmax(0,1fr)}
+
+/* Use the width of the calendar column, not the screen, to decide when to stack. */
+body[data-public-board] .board-heading{flex-wrap:wrap;column-gap:24px;row-gap:12px}
+body[data-public-board] .calendar-controls{flex:0 0 auto;flex-wrap:wrap;max-width:100%;gap:8px 12px}
+body[data-public-board] .calendar-controls :is(.view-switch,.period-switch){flex:none}
+body[data-public-board] .calendar-controls button{min-height:44px;white-space:nowrap}
+@media(max-width:760px){
+ body[data-public-board] .calendar-controls{margin-top:12px;column-gap:6px}
+ body[data-public-board] .calendar-controls #current-period{padding-inline:11px}
+}
+
+/* Keep seven readable columns: ~68px for time plus ~116px per day.
+   The parent and calendar are separate containers so the side panel cannot squeeze the grid. */
+body[data-public-board] .board-shell{container:board-shell / inline-size}
+body[data-public-board] .calendar-area{container:board-calendar / inline-size}
+@container board-shell (width < 1212px){
+ body[data-public-board] .board-heading{max-width:none}
+}
+@container board-calendar (width < 880px){
+ body[data-public-board] .week-calendar{
+  grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto;padding:6px;
+ }
+ body[data-public-board] :is(.week-corner,.week-hours,.week-lane){display:none}
+ body[data-public-board] .week-dayhead{
+  min-width:0;min-height:62px;padding:3px;border:0;border-radius:12px;
+ }
+ body[data-public-board] .week-dayhead .dayhead-inner{padding:7px 0;line-height:1.2}
+ body[data-public-board] .week-dayhead .dayhead-inner>span{font-size:11px}
+ body[data-public-board] .week-dayhead .dayhead-inner strong{font-size:21px;margin:3px 0 0}
+ body[data-public-board] .week-dayhead .day-count{
+  position:static;background:none;color:var(--muted);padding:0;min-height:12px;font-size:9px;line-height:12px;
+ }
+ body[data-public-board] .week-dayhead .dayhead-inner:not(:has(.day-count))::after{content:"";height:12px}
+ body[data-public-board] .week-dayhead[aria-pressed=true] .dayhead-inner{
+  outline:1px solid var(--board-focus);outline-offset:1px;
+ }
+ body[data-public-board] .day-agenda{display:block;margin:18px 0 16px}
+ body[data-public-board] .day-agenda .section-title{justify-content:space-between;margin-bottom:10px}
+ body[data-public-board] .day-agenda h2{font-size:17px}
+ body[data-public-board] .day-agenda .section-title>span{font-size:11px}
+ body[data-public-board] .agenda-session.session-ticket{margin-block:8px}
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+  padding-inline:28px;
+ }
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-name{
+  white-space:normal;overflow-wrap:anywhere;text-wrap:pretty;
+ }
+ body[data-public-board] .month-sessions{display:none}
+ body[data-public-board] .month-count{display:block;color:var(--muted);font-size:10px;line-height:1.2}
+}

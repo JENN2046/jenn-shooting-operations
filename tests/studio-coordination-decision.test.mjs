@@ -156,6 +156,7 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           const boardPage=await publicBrowser.newPage();
           const panel=boardPage.locator('#studio-panel');
           await boardPage.goto(origin+'/board');
+          assert.equal(await boardPage.locator('#owner-night-sky').count(),0);
           await panel.getByRole('button',{name:'申请插单或改期'}).click();
           await panel.getByLabel('事项').selectOption(m.kind);
           if(m.orderId)await panel.getByLabel('关联工单编号（新需求可留空）').fill(m.orderId);
@@ -194,12 +195,15 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           await page.goto(origin+'/manage');
           await page.getByLabel('管理访问令牌').fill('owner-only');
           await page.getByRole('button',{name:'连接工作台'}).click();
+          const ownerSky=page.locator('#owner-night-sky');
+          await ownerSky.waitFor();
+          assert.equal(await ownerSky.getAttribute('aria-hidden'),'true');
           await page.getByRole('button',{name:'查看协调申请'}).click();
           await page.locator('#studio-owner-queue button').first().click();
           const internal=page.locator('#studio-owner-detail').getByText('Kaka 内部建议；不要公开。');
           assert.equal(await internal.isVisible(),false);
           await page.getByText('Kaka 的内部建议',{exact:true}).click();
-          await internal.waitFor();await page.getByText('Kaka 的内部建议',{exact:true}).click();
+          await internal.waitFor();assert.equal(await page.getByText('仅供参考，尤其是历史建议中的时间。以 JSO 预览和回执标注的北京时间为准。').isVisible(),true);await page.getByText('Kaka 的内部建议',{exact:true}).click();
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
           if(insertion)await page.getByLabel('关联 JSO 工单').selectOption({label:'协调浏览器待排工单 · 30 分钟'});
           await page.getByRole('button',{name:'生成 JSO 排程预览'}).click();
@@ -212,6 +216,8 @@ test('JSO human confirmation adopts exactly one eligible order or move, and stal
           if(capture&&insertion)await page.locator('.studio-owner-confirm').screenshot({path:join(capture,'桌面-时间对照.png'),animations:'disabled'});
           await page.locator('.studio-owner-confirm').getByRole('button',{name:/^确认 .*–/}).click();
           await page.locator('#studio-owner-status').filter({hasText:'JSO 已确认'}).waitFor();
+          assert.ok(await page.locator('.studio-owner-applied').isVisible());
+          if(capture)await page.locator('#studio-owner').screenshot({path:join(capture,insertion?'工作室-桌面.png':'工作室-手机.png'),animations:'disabled'});
           const confirmedStart=(await alice('matter?id='+m.requestId)).data.decision.start;
           if(insertion){
             assert.ok(confirmedStart>newStart); // Native preview allocated an alternate slot without adopting the other proposed order.

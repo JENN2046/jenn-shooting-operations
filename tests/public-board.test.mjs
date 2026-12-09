@@ -77,7 +77,7 @@ function pageHarness(){
  const nodes=new Map(),calls=[];let publicMode=false,clearCount=0,privateResolve,publicResolve;
  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{hidden:false,value:'',dataset:{},children:['stale'],open:true,handlers:{},addEventListener(type,fn){this.handlers[type]=fn;},replaceChildren(...children){this.children=children;},close(){this.open=false;}});return nodes.get(selector);};
  const payload=revision=>({ok:true,revisions:{projectionRevision:revision},orderFacts:[],sessions:[]});
- const sandbox={Map,Set,Date,Intl,document:{querySelector:node,addEventListener(){}},window:{addEventListener(){}},matchMedia:()=>({addEventListener(){}}),setInterval:()=>1,clearInterval(){},boardView,beijingParts,showMessage:(el,text)=>el.textContent=text,clearReferenceImages:()=>clearCount++,retainReferenceImages(){},fetch:async(path,options)=>{
+ const sandbox={Map,Set,Date,Intl,document:{body:{toggleAttribute(name,active){if(active)this[name]=true;else delete this[name];}},querySelector:node,addEventListener(){}},window:{addEventListener(){}},matchMedia:()=>({addEventListener(){}}),setInterval:()=>1,clearInterval(){},boardView,beijingParts,showMessage:(el,text)=>el.textContent=text,clearReferenceImages:()=>clearCount++,retainReferenceImages(){},fetch:async(path,options)=>{
   calls.push({path,options});if(path==='/api/client-profile')return{ok:true,json:async()=>({protocolVersion:3,publicBoard:publicMode})};
   return new Promise(resolve=>{const done=revision=>resolve({ok:true,json:async()=>payload(revision)});if(path==='/api/v3/public/board')publicResolve=done;else privateResolve=done;});
  }};
@@ -137,5 +137,19 @@ test('public board and images coexist with private administrator Cookie without 
   assert.equal((await call('/api/v3/business/requests',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,401);
   assert.equal((await call('/api/v3/business/requests',{method:'POST',headers:{cookie,origin,'content-type':'application/json'},body:'{}'})).status,403);
   assert.equal((await call('/api/v3/session',{headers:{cookie}}).then(r=>r.json())).authenticated,true);
+ }finally{await close(f);}
+});
+
+test('Board serves the neutral visitor heading and V24 styles without changing the workbench',async()=>{
+ const f=await publicFixture(),call=await wire(f);try{
+  const board=await call('/board').then(r=>r.text());
+  assert.match(board,/<title>拍摄排班<\/title>/u);
+  assert.match(board,/<a class="brand" href="\/board"><strong>拍摄排班<\/strong>/u);
+  assert.match(board,/id="studio-panel"/u);
+  const path=/href="(\/board-visitor\.css\?v=[^"]+)"/u.exec(board)?.[1];
+  assert.ok(path);
+  const css=await call(path);assert.equal(css.status,200);
+  assert.match(await css.text(),/--editorial-paper:#f6f4f1/u);
+  assert.match(await call('/manage/schedule').then(r=>r.text()),/id="owner-night-sky"/u);
  }finally{await close(f);}
 });

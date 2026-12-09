@@ -29,7 +29,8 @@ async function page(f){
  return {ids,context,posts,storage,fire,loseNextComplete(){loseComplete=true;}};
 }
 const text = element => (element.textContent+' '+element.children.map(text).join(' ')).replace(/\s+/g,' ').trim();
-const button = (element,label) => element.children.find(child=>child.tagName==='button'&&child.textContent===label);
+const button=(parent,label)=>parent?.children?.find(e=>e.tagName==='button'&&e.textContent===label)
+  ??parent?.children?.map(child=>button(child,label)).find(Boolean);
 
 test('shipped /manage first screen shows real daily facts and read-only navigation to original forms',async()=>{
  const f=await studioDayFixture();try{
@@ -46,7 +47,17 @@ test('shipped /manage first screen shows real daily facts and read-only navigati
   assert.ok(ids.get('refresh').handlers.click.length);assert.ok(ids.get('logout').handlers.click.length);
   assert.match(html,/<p id="message" role="status" aria-live="polite">/);
   assert.equal(ids.get('daily-panel').hidden,false);
-  assert.match(text(ids.get('daily-summary')),/4 今日场次/);assert.match(text(ids.get('daily-summary')),/1 已完成/);
+  assert.match(html,/<header id="jso-side-links">[^\n]*id="daily-summary"/u);
+  const top=ids.get('daily-summary');
+  assert.equal(top.hidden,false);
+  assert.match(text(top),/4 今日场次.*1 已完成.*1 拍摄中.*待开始/u);
+  assert.doesNotMatch(text(top),/受阻|预计最晚拍完/u);
+  assert.match(text(ids.get('daily-support-summary')),/预计最晚拍完/u);
+  vm.runInContext('renderDaily({...state,dailyOperations:{...state.dailyOperations,summary:{...state.dailyOperations.summary,blocked:1}}})',p.context);
+  assert.match(text(top),/1 受阻/u);
+  assert.equal(top.dataset.hasBlocked,'true');
+  vm.runInContext('renderDaily(state)',p.context);
+  assert.doesNotMatch(text(top),/受阻/u);
   assert.match(text(ids.get('daily-current')),/拍摄中.*已确认预计结束.*不是实际完成/);
   assert.match(text(ids.get('daily-next')),/待开始.*功能图/);
   assert.equal(ids.get('daily-ready').children.length,2);
@@ -68,7 +79,7 @@ test('shipped /manage first screen shows real daily facts and read-only navigati
   assert.match(ids.get('order-edit-state').textContent,/维护：ready/);
   assert.equal(p.posts.length,0,'shortcuts must not dispatch, preview/adopt, or generate proposals');
   assert.equal(databaseFacts(f.server.store.db),before);
-  await fire('logout');assert.equal(ids.get('management-shell').dataset.authenticated,'false');assert.equal(ids.get('workspace').hidden,true);
+  await fire('logout');assert.equal(ids.get('management-shell').dataset.authenticated,'false');assert.equal(ids.get('workspace').hidden,true);assert.equal(top.hidden,true);assert.equal(top.children.length,0);
  }finally{f.close();}
 });
 
@@ -172,7 +183,7 @@ test('request-level risk opens its unique bound reschedule form and never guesse
   await fire('cancel-edit');
   vm.runInContext(`{const bound=state.sessions.find(s=>s.id===${JSON.stringify(f.next.id)});state.sessions.push({...bound,id:'SYNTHETIC-EXTRA-SESSION'});const issue=state.dailyOperations.attentionQueue.find(i=>i.code==='DESIRED_DATE_AT_RISK'&&i.entityId===bound.requestIds[0]);issue.sourceFacts.scheduleItemIds.push('SYNTHETIC-EXTRA-SESSION');renderDaily(state);}`,p.context);
   await fire(button(risk(),'改期'));assert.equal(ids.get('reschedule-form').hidden,true);
-  assert.match(ids.get('message').textContent,/没有唯一可选场次/);assert.equal(posts.length,0);
+  assert.match(ids.get('message').textContent,/有多个绑定场次.*明确选择/);assert.equal(posts.length,0);
   assert.equal(databaseFacts(f.server.store.db),before);
  }finally{f.close();}
 });

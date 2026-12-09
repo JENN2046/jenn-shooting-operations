@@ -52,7 +52,18 @@ test('colleague enrollment, consent, original-receipt-only recovery and default-
     assert.equal((await check()).status,404); // An Origin header, even empty, must be absent on server traffic.
     const authorize=()=>fetch(origin+'/internal/studio-coordination/authorize',{
       method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify({requestId:request.requestId})});
-    assert.equal((await authorize()).status,200);
+    const authorized=await authorize();
+    assert.equal(authorized.status,200);
+    const {facts}=await authorized.json();
+    assert.equal(facts.startsAt,'2026-10-12T10:00:00.000+08:00');
+    assert.equal(facts.timeZone,'Asia/Shanghai');
+    assert.equal(facts.displayTimeZone,'北京时间 UTC+08:00');
+    assert.equal(Date.parse(facts.startsAt),Date.parse(request.startsAt));
+    assert.ok(facts.planning.suggestedWindows.length>0);
+    for(const {start,end} of facts.planning.suggestedWindows){
+      assert.match(start,/\+08:00$/);assert.match(end,/\+08:00$/);
+      assert.equal(Date.parse(end)-Date.parse(start),request.duration*60_000);
+    }
     const cardPath='matter?id='+request.requestId+'&view=card';
     assert.deepEqual(await (await raw(cardPath,null,{cookie})).json(),{
       ok:true,id:request.requestId,state:'intake_recorded',request:{

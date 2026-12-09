@@ -4,7 +4,7 @@ import {deriveKioskActionState,createKioskControlLock} from '/kiosk-control-lock
 import {browserSession} from '/browser-session.js?v=jso-session-field-20261018-r1';
 const $=id=>document.getElementById(id);
 const ownerMode=Boolean($('owner-field')),protocolVersion=ownerMode?4:3;
-let viewActive=!ownerMode;
+let viewActive=!ownerMode,ownerTargetId=null,fieldViewRevision=0,dayRequest=0;
 
 const labels={scheduled:'待开始',shooting:'拍摄中',blocked:'已暂停（需工作安排处理）',completed:'已完成',unsupported:'需负责人处理'};
 const messages={SCHEDULING_REVISION_CONFLICT:'排期已变化，请刷新核对后再操作。',RUN_REVISION_CONFLICT:'现场状态已变化，请刷新核对。',RESOURCE_ALREADY_RUNNING:'本资源已有正在拍摄的场次。',RUN_PREPARATION_REQUIRED:'场次状态已变化或尚未就绪，请核对。',FORBIDDEN:'此设备无权操作该资源。',WRITE_ADMISSION_DISABLED:'当前处于禁写状态。',KIOSK_TODAY_ONLY:'只能开始北京时间当天的场次。',UNAUTHENTICATED:'设备身份无效，请重新登录。'};
@@ -12,6 +12,7 @@ let token='',identity=null,model=null,selected=null,pending=null,pendingKey=null
 const uid=prefix=>`${prefix}-${crypto.randomUUID()}`;
 const say=s=>{$('live-message').textContent=s;};
 const time=s=>s?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(s)):'—';
+const timeRange=(start,end)=>{if(!start&&!end)return '—';const a=time(start),b=time(end),da=a.split(' ')[0],db=b.split(' ')[0];return da&&da===db?`${a} — ${b.slice(db.length+1)}`:`${a} — ${b}`;};
 const current=()=>model?.sessions.find(s=>s.id===selected);
 function queued(){try{const q=queue?.inspect();if(q&&!q.ok)storageBlocked=true;return q?.ok?q:null;}catch{storageBlocked=true;return null;}}
 function action(s){
@@ -33,15 +34,37 @@ function controls(){
  const s=current(),a=action(s),live=model?.sessions.some(x=>['shooting','blocked'].includes(action(x).state));
  $('action-start').disabled=!(allowed()&&s?.supported&&a.actions.includes('start')&&!live);
  $('action-complete').disabled=!(allowed()&&s?.supported&&a.actions.includes('complete'));
+ if(ownerMode){
+  const supported=s?.supported===true&&!a.invalidPendingContext;
+  const start=supported&&a.state==='scheduled',complete=supported&&a.state==='shooting';
+  $('action-start').hidden=!start;$('action-complete').hidden=!complete;
+  $('field-action-bar').hidden=!start&&!complete;
+  $('field-action-bar').dataset.motion=complete&&s.state==='shooting'&&!a.invalidPendingContext?'active':'idle';
+  const note=$('field-action-note');
+  note.textContent=!s?'请先选择当天场次。':a.unconfirmed&&a.state==='completed'?'完成已记录到本机，等待服务端确认。':s.state==='completed'?'这场已完成。':!s.supported?'此场只读，不可在现场页操作。':a.invalidPendingContext?'记录待核对，暂不能新增现场操作。':a.state==='blocked'?'这场已暂停，请回工作安排处理。':start&&live?'另有场次正在拍摄或暂停，暂不能开拍。':!controlling?'当前页没有现场操作权。':'';
+  note.hidden=!note.textContent;
+ }
  $('online-refresh').disabled=!identity||busy||!navigator.onLine;
  $('online-reconcile').hidden=!pending&&!queued()?.pendingCount;$('online-reconcile').disabled=busy||!identity||!navigator.onLine||!controlling;
  $('online-retry').hidden=!pending||!canRetry;$('online-retry').disabled=busy||!fresh||!navigator.onLine||!controlling;
  const q=queued(),legacyOnline=q?.items.some(i=>i.recordingMode==='server-received');$('pending-count').textContent=String((pending?1:0)+(q?.pendingCount??0));
- $('sync-status').textContent=storageBlocked?'本机记录不可用，请保留数据':legacyOnline?'旧在线记录待核对回执，暂停新增现场记录':q?.syncStatus==='conflict'?'冲突：记录保留，请负责人核对':q?.syncStatus==='reviewRequired'?'时间待核对：原记录保留':q?.pendingCount?'待同步：'+q.pendingCount+'条，尚未确认为事实':'没有待同步现场记录';
+ $('sync-status').textContent=storageBlocked?'本机记录不可用，请保留数据':legacyOnline?'旧在线记录待核对回执，暂停新增现场记录':q?.syncStatus==='conflict'?'冲突：记录保留，请负责人核对':q?.syncStatus==='reviewRequired'?'时间待核对：原记录保留':pending?'上一次提交结果待核对，请查原回执。':q?.pendingCount?'本机记录 '+q.pendingCount+' 条 · 待服务端确认':'没有待同步现场记录';
  $('offline-records').replaceChildren(...(q?.items??[]).map(i=>{const li=document.createElement('li');li.textContent=`${i.eventType==='start'?'开拍':'完成'} · ${time(i.occurredAt)} · ${i.recordingMode==='device-declared'?'设备声明时间':'原在线命令，时间以服务器回执为准'} · ${q.syncStatus==='conflict'?'冲突保留':q.syncStatus==='reviewRequired'?'时间待核对':'待同步'}`;return li;}));
- $('pending-state').hidden=!a.unconfirmed;$('pending-state').textContent='本机记录：'+(labels[a.state]??a.state)+'（未获服务端确认）';
- $('server-status').textContent=navigator.onLine?(fresh?'服务端：已同步':offlineRead?'服务端：连接不可用，现场记录先存本机':'服务端：待刷新'):'服务端：离线，显示上次已读场次';
+ $('pending-state').hidden=!a.unconfirmed;$('pending-state').textContent=a.invalidPendingContext?'本机记录待核对 · 不作为已确认状态':'本机已记录：'+(labels[a.state]??a.state)+'（待服务端确认）';
+ $('server-status').textContent=navigator.onLine?(fresh?'服务端：场次已刷新':offlineRead?'服务端：连接不可用，现场记录先存本机':'服务端：待刷新'):'服务端：离线，显示上次已读场次';
  $('lock-status').textContent=controlling?'控制权：当前页面':'控制权：另一页面或不可用';
+ if(ownerMode){
+  const fc=$('field-connection');if(fc)fc.dataset.alert=!navigator.onLine||offlineRead||accessBlocked||Boolean(pending||q?.pendingCount||storageBlocked||legacyOnline||q?.syncStatus==='conflict'||q?.syncStatus==='reviewRequired')||!controlling?'true':'false';
+  const clean=Boolean(viewActive&&fresh&&navigator.onLine&&!accessBlocked&&!model?.conflict&&!busy&&!pending&&q&&!q.pendingCount&&!storageBlocked&&!['conflict','reviewRequired'].includes(q.syncStatus));
+  const next=clean&&s?.state==='completed'?(model?.sessions??[])
+   .filter(item=>item.state==='scheduled'&&item.plannedStart>s.plannedStart)
+   .sort((a,b)=>a.plannedStart.localeCompare(b.plannedStart)||a.id.localeCompare(b.id))[0]:null;
+  if(typeof window.dispatchEvent==='function'&&typeof CustomEvent==='function')window.dispatchEvent(new CustomEvent('jso-field-daily-selection',{detail:{
+   id:viewActive&&!accessBlocked?s?.id??null:null,
+   forecast:Boolean(clean&&controlling&&s?.supported&&['shooting','blocked'].includes(s.state)&&model.writeAdmission==='enabled'),
+   nextId:next?.supported?next.id:null
+  }}));
+ }
 }
 const stateLabel=s=>s?.supported===false?'只读：需负责人处理':labels[s?.state]??'—';
 function slot(prefix,s){
@@ -49,14 +72,21 @@ function slot(prefix,s){
  notice.hidden=!s||s.supported!==false;
  notice.textContent=s?.allocationMode==='grouped_unallocated'?'组合场次只读：未拆分单任务工时，请交负责人处理。':'此场次不支持在线操作，只读；请交负责人处理。';
  $(prefix+'-title').textContent=s?s.tasks.map(t=>t.name).join(' / '):'暂无场次';
- $(prefix+'-time').textContent=s?`${time(s.plannedStart)} — ${time(s.plannedEnd)}`:'—';
- $(prefix+'-tasks').replaceChildren(...(s?.tasks??[]).map(t=>{const li=document.createElement('li');li.textContent=`${t.sku} · ${t.name} · ${t.kind==='静物'?'静物 / ':''}${t.shootingSubtype}`;return li;}));
+ $(prefix+'-time').textContent=s?timeRange(s.plannedStart,s.plannedEnd):'—';
+ const showName=!ownerMode||(s?.tasks.length??0)>1;
+ $(prefix+'-tasks').replaceChildren(...(s?.tasks??[]).map(t=>{const li=document.createElement('li');li.textContent=`${t.sku}${showName?' · '+t.name:''} · ${t.kind==='静物'?'静物 / ':''}${t.shootingSubtype}`;return li;}));
 }
 function render(){
- $('online-current-label').textContent=selected&&model?.currentId===selected?'NOW / 当前场次':'所选场次';
- slot('current',current());$('confirmed-state').textContent='服务端：'+stateLabel(current());
+ $('online-current-label').textContent=selected&&model?.currentId===selected?(ownerMode?'当前场次':'NOW / 当前场次'):'所选场次';
+ const cur=current();
+ slot('current',cur);$('confirmed-state').textContent='服务端：'+stateLabel(cur);
+ if(ownerMode)$('confirmed-state').dataset.state=cur?.supported===false?'unsupported':cur?.state??'';
  slot('next',model?.sessions.find(s=>s.state==='scheduled'&&s.id!==selected));
- $('online-day').replaceChildren(...(model?.sessions??[]).map(s=>{const li=document.createElement('li'),b=document.createElement('button');b.type='button';b.textContent=`${time(s.plannedStart)} · ${s.tasks.map(t=>t.shootingSubtype+' '+t.name).join(' / ')} · ${stateLabel(s)}`;b.disabled=busy;b.addEventListener('click',()=>{selected=s.id;render();});li.append(b);return li;}));controls();
+ if(ownerMode){
+  $('field-picker').hidden=!model?.sessions.length;
+  $('field-picker-label').textContent='切换当天场次 · '+(model?.sessions.length??0)+' 场';
+ }
+ $('online-day').replaceChildren(...(model?.sessions??[]).map(s=>{const li=document.createElement('li'),b=document.createElement('button');b.type='button';if(ownerMode){b.setAttribute?.('aria-pressed',String(s.id===selected));b.dataset.scheduleItemId=s.id;}b.textContent=`${time(s.plannedStart)} · ${s.tasks.map(t=>t.shootingSubtype+' '+t.name).join(' / ')} · ${stateLabel(s)}`;b.disabled=busy;b.addEventListener('click',()=>{ownerTargetId=null;selected=s.id;render();if(ownerMode){$('field-picker').open=false;$('current-title').focus?.();}});li.append(b);return li;}));controls();
 }
 function loadPending(){
  pending=null;storageBlocked=false;canRetry=false;
@@ -74,11 +104,21 @@ async function api(path,body){
 }
 function releaseControl(){lock.stop();controlling=false;controlAcquiring=false;controls();}
 function requestControl(){if(!viewActive||!identity||controlAcquiring)return;if(!controlling){lock.stop();lock.start();}}
-function logout(){epoch++;releaseControl();token='';identity=null;model=null;pending=null;pendingKey=null;queue=null;queueKey=null;accessBlocked=false;offlineRead=false;selected=null;busy=false;fresh=false;canRetry=false;$('online-login').hidden=ownerMode;$('online-logout').hidden=true;$('online-identity').textContent='';$('complete-dialog').close();render();}
+function logout(){epoch++;releaseControl();token='';identity=null;model=null;pending=null;pendingKey=null;queue=null;queueKey=null;accessBlocked=false;offlineRead=false;selected=null;busy=false;fresh=false;canRetry=false;ownerTargetId=null;$('online-login').hidden=ownerMode;$('online-logout').hidden=true;$('online-identity').textContent='';$('complete-dialog').close();render();}
 async function refresh(){
- const e=epoch;fresh=false;controls();
- try{const next=await api('day');if(e!==epoch)return;model=next;accessBlocked=false;fresh=true;offlineRead=false;if(!model.sessions.some(s=>s.id===selected))selected=model.currentId??model.sessions.find(s=>s.state==='scheduled')?.id??model.sessions[0]?.id??null;render();}
- catch(err){if(e!==epoch)return;if(err.status===401){logout();say(err.message);return;}fresh=false;offlineRead=!err.status||err.status>=500;if(err.status===403){accessBlocked=true;releaseControl();}render();say(navigator.onLine?err.message:'已离线；保留上次已读场次，现场记录先存本机。');}
+ const e=epoch,v=fieldViewRevision,read=++dayRequest;fresh=false;controls();
+ const superseded=()=>e!==epoch||v!==fieldViewRevision||read!==dayRequest;
+ try{
+  const next=await api('day');if(superseded())return;
+  model=next;accessBlocked=false;fresh=true;offlineRead=false;
+  if(ownerTargetId){
+   selected=model.sessions.some(s=>s.id===ownerTargetId)?ownerTargetId:null;
+   if(!selected)say('所选场次已不在本人现场列表中，请返回工作安排核对，或手动选择。');
+   else if(['正在核对所选场次。','所选场次已不在本人现场列表中，请返回工作安排核对，或手动选择。'].includes($('live-message').textContent))say('');
+  }else if(!model.sessions.some(s=>s.id===selected))selected=model.currentId??model.sessions.find(s=>s.state==='scheduled')?.id??model.sessions[0]?.id??null;
+  render();
+ }
+ catch(err){if(superseded())return;if(err.status===401){logout();say(err.message);return;}fresh=false;offlineRead=!err.status||err.status>=500;if(err.status===403){accessBlocked=true;releaseControl();}render();say(navigator.onLine?err.message:'已离线；保留上次已读场次，现场记录先存本机。');}
 }
 async function sendPending(){
  const e=epoch;
@@ -154,14 +194,26 @@ async function restoreOwner(){
   $('online-identity').textContent=`本人 ${who.subjectId} · 资源 ${who.resourceId}`;
   await refresh();if(e===epoch&&viewActive)requestControl();
  }catch(err){if(e===epoch){logout();say(err.message);}}
- finally{if(e===epoch){busy=false;render();if(viewActive&&queued()?.pendingCount)void synchronize();}}
+ finally{if(e===epoch){busy=false;render();if(viewActive&&!ownerTargetId&&queued()?.pendingCount)void synchronize();}}
 }
 if(ownerMode){
  window.addEventListener('jso-session-changed',()=>{if(browserSession.authenticated)void restoreOwner();else logout();});
  window.addEventListener('jso-field-view',async e=>{
+  const v=++fieldViewRevision;
   viewActive=Boolean(e.detail?.active);
+  ownerTargetId=viewActive&&typeof e.detail?.scheduleItemId==='string'&&e.detail.scheduleItemId?e.detail.scheduleItemId:null;
   if(!viewActive){releaseControl();$('complete-dialog').close();return;}
-  if(identity){await refresh();if(identity&&model&&!accessBlocked&&(fresh||offlineRead||!navigator.onLine)){requestControl();if(fresh&&queued()?.pendingCount)void synchronize();}}
+  const fromCard=Boolean(ownerTargetId);
+  if(fromCard){selected=null;$('complete-dialog').close();say('正在核对所选场次。');render();}
+  if(identity){
+   await refresh();
+   if(v!==fieldViewRevision||!viewActive)return;
+   if(identity&&model&&!accessBlocked&&(fresh||offlineRead||!navigator.onLine)){
+    requestControl();
+    // Selecting a card does not itself dispatch queued or new writes.
+    if(!fromCard&&fresh&&queued()?.pendingCount)void synchronize();
+   }
+  }
  });
  if(browserSession.authenticated)void restoreOwner();
 }

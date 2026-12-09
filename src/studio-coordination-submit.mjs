@@ -13,6 +13,10 @@ const trustedKey=/^[A-Za-z0-9_-]{43,128}$/;
 const uuid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const id=/^[A-Za-z0-9._:-]{1,120}$/;
 const hour=3600000;
+// The JSO appointment values are modern Asia/Shanghai times. Only model-facing fields
+// are projected; persisted requests, authorization, scheduler inputs and receipts stay as-is.
+const forKakaTime=value=>new Date(Date.parse(value)+8*hour).toISOString().replace(/Z$/,'+08:00');
+
 const digest=text=>createHash('sha256').update(text).digest('hex');
 const token=()=>randomBytes(32).toString('base64url');
 const exact=(obj,...keys)=>obj&&!Array.isArray(obj)&&typeof obj==='object'&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));
@@ -119,8 +123,11 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
         const {options,bufferMinutes,ok}=readStudioAvailability(orderDb,{date:matter.date,band:'any',duration:matter.duration},clock());
         const order=matter.orderId&&readKakaOrderFacts(orderDb,matter.orderId,clock());
         send(res,200,{allowed:true,facts:{matterId:row.id,submitter:row.submitted_as,...matter,
-          ...(order&&{order:{status:order.status,sessions:order.sessions.slice(0,12)}}),
-          planning:ok?{suggestedWindows:options,bufferMinutes,estimated:true}:null}});
+          startsAt:forKakaTime(matter.startsAt),timeZone:'Asia/Shanghai',displayTimeZone:'北京时间 UTC+08:00',
+          ...(order&&{order:{status:order.status,sessions:order.sessions.slice(0,12).map(s=>({
+            ...s,startsAt:forKakaTime(s.startsAt),endsAt:forKakaTime(s.endsAt)}))}}),
+          planning:ok?{suggestedWindows:options.map(({start,end})=>({start:forKakaTime(start),end:forKakaTime(end)})),
+            bufferMinutes,estimated:true}:null}});
       }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_AUTHORITY_UNAVAILABLE'});}
       return true;
     }

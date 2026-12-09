@@ -30,7 +30,7 @@ export function sessionState(session, tasks, now = new Date()) {
 }
 
 // Partition overlapping events without changing their scheduled times.
-export function layoutSessions(sessions) {
+export function layoutSessions(sessions, minimumVisualMinutes=60) {
   const sorted = [...sessions].sort((a, b) => minutes(a.start) - minutes(b.start) || minutes(a.end) - minutes(b.end));
   const result = [];
   let group = [];
@@ -43,7 +43,7 @@ export function layoutSessions(sessions) {
   };
   for (const session of sorted) {
     const start = minutes(session.start);
-    const end = Math.max(minutes(session.end), start + 60);
+    const end = Math.max(minutes(session.end), start + minimumVisualMinutes);
     if (start >= groupEnd) flush();
     let column = ends.findIndex(value => value <= start);
     if (column < 0) column = ends.length;
