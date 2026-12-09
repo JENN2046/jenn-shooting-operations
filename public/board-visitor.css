@@ -920,3 +920,13 @@ body[data-public-board] .session-card.session-ticket:is(.state-live,.state-block
 }
 
 body[data-public-board] .board-layout{grid-template-columns:minmax(0,1fr)}
+
+/* Use the width of the calendar column, not the screen, to decide when to stack. */
+body[data-public-board] .board-heading{flex-wrap:wrap;column-gap:24px;row-gap:12px}
+body[data-public-board] .calendar-controls{flex:0 0 auto;flex-wrap:wrap;max-width:100%;gap:8px 12px}
+body[data-public-board] .calendar-controls :is(.view-switch,.period-switch){flex:none}
+body[data-public-board] .calendar-controls button{min-height:44px;white-space:nowrap}
+@media(max-width:760px){
+ body[data-public-board] .calendar-controls{margin-top:12px;column-gap:6px}
+ body[data-public-board] .calendar-controls #current-period{padding-inline:11px}
+}
