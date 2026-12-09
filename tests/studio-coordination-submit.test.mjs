@@ -53,13 +53,43 @@ test('colleague enrollment, consent, original-receipt-only recovery and default-
     const authorize=()=>fetch(origin+'/internal/studio-coordination/authorize',{
       method:'POST',headers:{authorization:'Bearer '+auth,'content-type':'application/json'},body:JSON.stringify({requestId:request.requestId})});
     assert.equal((await authorize()).status,200);
+    const cardPath='matter?id='+request.requestId+'&view=card';
+    assert.deepEqual(await (await raw(cardPath,null,{cookie})).json(),{
+      ok:true,id:request.requestId,state:'intake_recorded',request:{
+        kind:request.kind,startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}});
+    assert.equal((await raw('matter?id='+randomUUID()+'&view=card',null,{cookie})).status,404);
     ready=true;
     const read=await raw('matter',request,{cookie});
     assert.deepEqual(await read.json(),{ok:true,id:request.requestId,state:'analyzed'});
+    const card=await raw(cardPath,null,{cookie});
+    assert.deepEqual(await card.json(),{ok:true,id:request.requestId,state:'analyzed',request:{
+      kind:request.kind,startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}});
+    assert.equal((await raw(cardPath)).status,401);
+    assert.equal((await raw(cardPath,null,{cookie:bob})).status,404);
+    assert.equal((await raw(cardPath+'&extra=yes',null,{cookie})).status,400);
     assert.equal(sends,1);
+    const mine='matters';
+    assert.equal((await raw(mine)).status,401);
+    assert.deepEqual(await (await raw(mine,null,{cookie:bob})).json(),{ok:true,items:[],next:null});
+    const readMine=await raw(mine,null,{cookie});
+    assert.equal(readMine.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await readMine.json(),{ok:true,items:[{id:request.requestId,kind:request.kind,
+      startsAt:request.startsAt,duration:request.duration,urgency:request.urgency}],next:null});
+    assert.equal((await raw(mine+'?before='+request.requestId,null,{cookie:bob})).status,404);
+    assert.equal((await raw(mine+'?subject=alice',null,{cookie:bob})).status,400);
+    assert.equal((await raw(mine+'?before=&before=',null,{cookie})).status,400);
+    for(let i=0;i<20;i++)assert.equal((await raw('matter',{...request,requestId:randomUUID()},{cookie})).status,202);
+    const first=await (await raw(mine,null,{cookie})).json();
+    assert.equal(first.items.length,20);
+    assert.equal(first.items.at(-1).id,first.next);
+    const second=await (await raw(mine+'?before='+first.next,null,{cookie})).json();
+    assert.equal(second.items.length,1);
+    assert.equal(second.next,null);
+    assert.equal(new Set([...first.items,...second.items].map(x=>x.id)).size,21);
     assert.ok(runtime.revoke('alice'));
     assert.equal((await authorize()).status,403);
     assert.equal((await raw('matter?id='+request.requestId,null,{cookie})).status,401);
+    assert.equal((await raw(mine,null,{cookie})).status,401);
   }finally{
     server.closeAllConnections();await new Promise(r=>server.close(r));runtime.close();f.close();
   }

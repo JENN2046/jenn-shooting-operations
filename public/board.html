@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1b">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1f">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -38,6 +38,7 @@
         </div>
         <aside id="studio-panel" class="studio-panel" aria-labelledby="studio-title" hidden>
           <h2 id="studio-title">问看板娘</h2>
+          <div class="studio-discovery">
           <p class="studio-muted">能不能插一组？改期会影响什么？</p>
           <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
           <div class="studio-options" aria-label="可选时段"></div>
@@ -46,8 +47,17 @@
             <input aria-label="问看板娘" placeholder="明天下午能插 45 分钟吗？" maxlength="160" required>
             <button type="submit">查询</button>
           </form>
+          </div>
           <section class="studio-handoff" hidden>
             <button class="secondary-button studio-new" type="button">申请插单或改期</button>
+            <button class="secondary-button studio-history-open" type="button">我的申请</button>
+            <section class="studio-history" aria-labelledby="studio-history-title" hidden>
+              <h3 id="studio-history-title" tabindex="-1">我的申请</h3>
+              <p class="studio-history-status" role="status"></p>
+              <ul class="studio-history-items"></ul>
+              <button class="secondary-button studio-history-more" type="button" hidden>更早的申请</button>
+              <button class="secondary-button studio-history-back" type="button">返回看板</button>
+            </section>
             <form class="studio-draft" hidden>
               <h3>协调申请</h3>
               <p>只提交给工作室协调，不会修改排期。</p>
@@ -58,6 +68,7 @@
               <label>优先程度 <select name="urgency"><option value="normal">一般</option><option value="urgent">紧急</option></select></label>
               <label>为什么需要调整 <textarea name="reason" rows="2" maxlength="360" required></textarea></label>
               <button type="submit">核对申请</button>
+              <button class="secondary-button studio-cancel" type="button">取消填写</button>
             </form>
             <section class="studio-confirm" hidden>
               <h3>提交前核对</h3>
@@ -67,10 +78,22 @@
                 <button type="submit">验证身份</button>
               </form>
               <button class="secondary-button studio-edit" type="button">返回修改</button>
+              <button class="secondary-button studio-history-cancel" type="button" hidden>返回看板</button>
               <button class="studio-send" type="button" hidden>确认提交协调</button>
             </section>
-            <button class="secondary-button studio-lookup" type="button" hidden>查这笔申请的回执</button>
-            <p class="studio-handoff-status" role="status"></p>
+            <p class="studio-draft-status" role="status"></p>
+            <section class="studio-receipt" aria-labelledby="studio-receipt-title" hidden>
+              <h3 id="studio-receipt-title">这笔申请</h3>
+              <p class="studio-receipt-context" hidden></p>
+              <div class="studio-receipt-live" role="status" aria-live="polite" aria-atomic="true">
+                <p class="studio-receipt-state"></p>
+                <p class="studio-handoff-status"></p>
+              </div>
+              <div class="studio-receipt-actions">
+                <button class="secondary-button studio-lookup" type="button" hidden>查这笔申请的回执</button>
+                <button class="secondary-button studio-other" type="button" hidden>另发一笔申请</button>
+              </div>
+            </section>
           </section>
         </aside>
         <aside class="pending-panel" aria-labelledby="pending-title"><div class="section-title"><h2 id="pending-title">待排任务</h2><span id="pending-count" class="count-badge">0</span></div><div id="pending" class="task-grid"></div></aside>
@@ -79,6 +102,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=studio-coordination-r1c"></script>
+  <script type="module" src="/board.js?v=studio-coordination-r1f"></script>
 </body>
 </html>

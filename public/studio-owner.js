@@ -24,27 +24,44 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
   async function queue(){
     const gen=generation,r=await api(apiRoot+'queue');if(gen!==generation)return;
     list.replaceChildren();
-    for(const m of r.matters){
-      const li=node('li');li.append(button((m.urgency==='urgent'?'紧急 · ':'')+kindLabel[m.kind]+' · '+m.submitter+
-        ' · '+local(m.startsAt)+(m.state?' · '+stateLabel[m.state]:''),()=>run(()=>review(m.id))));list.append(li);
+    const active=r.matters.filter(m=>m.state!=='applied'),finished=r.matters.filter(m=>m.state==='applied');
+    function item(m){
+      const li=node('li'),b=button((m.urgency==='urgent'?'紧急 · ':'')+kindLabel[m.kind]+' · '+m.submitter+
+        ' · '+local(m.startsAt)+(m.state?' · '+stateLabel[m.state]:''),()=>run(()=>review(m.id)));
+      b.className='secondary';b.setAttribute('aria-pressed',String(current?.matter.id===m.id));
+      b.dataset.studioMatter=m.id;li.append(b);return li;
+    }
+    for(const m of active)list.append(item(m));
+    if(finished.length){
+      const li=node('li'),fold=node('details'),closed=node('ul');closed.className='daily-list';
+      fold.append(node('summary','已处理（'+finished.length+'）'),closed);
+      for(const m of finished)closed.append(item(m));li.append(fold);list.append(li);
     }
     if(!r.matters.length)show('还没有协调申请。');
+    else if(!active.length)show('没有待处理的协调申请。');
   }
   async function review(id, keepDraft){
     const gen=generation,r=await api(apiRoot+'review/'+id);if(gen!==generation)return;
     current=r;
+    for(const link of list.querySelectorAll('button[data-studio-matter]'))link.setAttribute('aria-pressed',String(link.dataset.studioMatter===id));
     draw(r,keepDraft);show(r.state&&stateLabel[r.state]||'');
   }
   const windowLabel=range=>local(range.start)+' 到 '+local(range.end)+'（北京时间）';
+  const shortWindow=range=>{
+    const from=local(range.start),end=local(range.end);
+    return from.slice(5).replace('-','/')+'–'+(from.slice(0,10)===end.slice(0,10)?end.slice(11):end.slice(5).replace('-','/'));
+  };
   function draw(r,keepDraft){
     const m=r.matter;detail.replaceChildren();
     const advice=node('p',r.advice||'尚无正式建议，请稍后查回执。');advice.className='studio-owner-advice';
+    const adviceFold=node('details');adviceFold.className='studio-owner-advice-fold';
+    adviceFold.append(node('summary','Kaka 的内部建议'),advice);
     detail.append(node('h3',kindLabel[m.kind]+' · '+m.submitter),
-      node('p','期望 '+local(m.startsAt)+'（北京时间） · '+m.duration+' 分钟'+(m.urgency==='urgent'?' · 紧急':'')),
-      node('p',m.reason),node('h4','Kaka 的内部建议'),advice);
-    detail.append(button('查原回执',()=>run(()=>review(m.id,keepDraft))));
-    if(r.state==='applied'){detail.append(node('p','JSO 已确认：'+windowLabel(r.decision)));return;}
-    if(r.state==='decision_unknown'||!r.advice)return;
+      node('p','期望 '+local(m.startsAt)+'（北京时间） · '+m.duration+' 分钟'+(m.urgency==='urgent'?' · 紧急':'')),node('p',m.reason));
+    const lookup=button('查原回执',()=>run(()=>review(m.id,keepDraft)));lookup.className='secondary';
+    detail.append(lookup);
+    if(r.state==='applied'){detail.append(node('p','JSO 已确认：'+windowLabel(r.decision)),adviceFold);return;}
+    if(r.state==='decision_unknown'||!r.advice){detail.append(adviceFold);return;}
     const form=node('form'),orderLabel=node('label','关联 JSO 工单');
     let order;
     if(m.orderId){
@@ -65,36 +82,44 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
     starts.value=keepDraft?.when||local(m.startsAt).replace(' ','T');
     const startsLabel=node('label','拟开始（北京时间）');startsLabel.append(starts);
     const previewButton=node('button','生成 JSO 排程预览');previewButton.type='submit';
-    form.append(orderLabel,startsLabel,previewButton);detail.append(form);
+    form.append(orderLabel,startsLabel,previewButton);detail.append(form,adviceFold);
     let confirmation;
     const clearConfirmation=()=>confirmation?.remove();
     form.addEventListener('input',clearConfirmation);
     form.addEventListener('submit',event=>{
       event.preventDefault();clearConfirmation();
       const input={orderId:order.value.trim(),startsAt:new Date(starts.value+':00+08:00').toISOString()};
-      run(async()=>{const result=await api(apiRoot+'preview/'+m.id,input);if(current===r)renderConfirmation(result.preview);});
+      run(async()=>{const result=await api(apiRoot+'preview/'+m.id,input);if(current===r)renderConfirmation(result.preview,input.startsAt);});
     });
-    const renderConfirmation=preview=>{
+    const renderConfirmation=(preview,requestedByOwner)=>{
       clearConfirmation();confirmation=node('section');confirmation.className='studio-owner-confirm';
-      confirmation.append(node('h4','确认这次安排'),node('p',preview.before?'原安排：'+windowLabel(preview.before):'原安排：尚未排期'),
-        node('p','拟安排：'+windowLabel(preview.after)+'；拍后缓冲 '+preview.after.bufferMinutes+' 分钟。'));
-      if(local(preview.after.start).replace(' ','T')!==starts.value)confirmation.append(node('p','期望时间不可用，以下是 JSO 能排出的时段。'));
-      const confirm=button('确认并写入正式排期',()=>run(async()=>{
+      const comparison=node('dl');comparison.className='studio-owner-comparison';
+      function line(label,value,extra){
+        const group=node('div');group.append(node('dt',label),node('dd',value));if(extra)group.append(node('dd',extra));comparison.append(group);
+      }
+      line('提报期望',local(m.startsAt).slice(5).replace('-','/'),m.duration+' 分钟');
+      line('原安排',preview.before?shortWindow(preview.before):'尚未排期');
+      line('现在能排',shortWindow(preview.after),'拍后缓冲 '+preview.after.bufferMinutes+' 分钟');
+      confirmation.append(node('h4','确认这次安排'),node('p','北京时间 · 还未写入排期'),comparison);
+      if(requestedByOwner&&Date.parse(preview.after.start)!==Date.parse(requestedByOwner))
+        confirmation.append(node('p',requestedByOwner===m.startsAt?'期望时间不可用，以下是 JSO 能排出的时段。':'输入时间不可用，以上是 JSO 能排出的时段。'));
+      else if(Date.parse(preview.after.start)!==Date.parse(m.startsAt))confirmation.append(node('p','拟安排和提报期望不同，请核对时间。'));
+      const confirm=button('确认 '+shortWindow(preview.after),()=>run(async()=>{
         // Close this one-shot button before sending. For uncertain outcomes, only the receipt control remains.
         confirmation.remove();
         try{
           const result=await api(apiRoot+'confirm/'+m.id,{version:preview.version,confirmed:true});
           await review(m.id,{orderId:order.value.trim(),when:starts.value});
-          if(result.state==='applied'){show('JSO 已确认：'+windowLabel(result.decision));await refresh();}
+          if(result.state==='applied'){await refresh();await queue();show('JSO 已确认：'+windowLabel(result.decision));}
         }catch(e){
           // Check original server state; never auto-submit the command.
           try{await review(m.id,{orderId:order.value.trim(),when:starts.value});}catch{}
           throw e;
         }
       }));
-      confirmation.append(confirm);detail.append(confirmation);
+      confirmation.append(confirm);detail.insertBefore(confirmation,adviceFold);
     };
-    if(r.preview&&!keepDraft){starts.value=local(r.preview.after.start).replace(' ','T');renderConfirmation(r.preview);}
+    if(r.preview&&!keepDraft)renderConfirmation(r.preview);
   }
   refreshButton.addEventListener('click',()=>run(queue));
   return {enable(){section.hidden=false;},clear(){generation++;current=null;section.hidden=true;detail.replaceChildren();list.replaceChildren();show('');}};

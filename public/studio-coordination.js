@@ -27,10 +27,11 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
   jump?.addEventListener('click',()=>input.focus());
-  const handoff=bindHandoff(panel);
   let context={},epoch=0,controller;
+  const wipeEstimate=()=>{epoch++;controller?.abort();context={};log.replaceChildren();options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;};
+  const handoff=bindHandoff(panel,wipeEstimate);
   const append=(text,who)=>{const p=node('p',text);if(who==='user')p.className='studio-user';log.append(p);while(log.children.length>10)log.firstChild.remove();log.scrollTop=log.scrollHeight;};
-  const clear=()=>{epoch++;controller?.abort();context={};log.replaceChildren();options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;};
+  const clear=()=>{wipeEstimate();handoff.resetSelection();};
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const text=input.value.trim();if(!text||submit.disabled)return;
@@ -83,29 +84,94 @@ export function addStudioImpact(target,sessionId,request) {
   region.append(button,info);target.append(region);
 }
 
-function bindHandoff(panel) {
+const stateCopy={
+  loading:['正在查原回执','只查询，不会重复提交。'],
+  sending:['正在提交申请','这一步不修改排期。'],
+  received:['申请已提交','等工作室确认排期，你不用再操作。'],
+  reviewing:['申请已提交','工作室正在协调排期，你不用再操作。'],
+  analyzed:['等待工作室确认','申请已提交，排期未变更。你不用再操作。'],
+  needs_review:['工作室需要核对','这笔申请尚未确认排期，请勿重复提交。'],
+  intake_recorded:['JSO 已收到申请','暂时查不到后续处理进度。请勿重复提交；排期以看板为准。'],
+  delivery_unknown:['回执待核对','暂不能确认这笔申请是否已收到。请查原回执，不要重复提交。'],
+  decision_unknown:['排期回执待核对','暂不能确认排期是否已变更。请查原回执，不要重复提交。'],
+  needs_repreview:['工作室需重新核对','这版方案没有采用。等工作室重新确认，你不用再操作。'],
+  auth_required:['请核验身份后查看','当前无法核对这笔申请的归属。不会重新提交。'],
+};
+const uncertain=new Set(['loading','sending','intake_recorded','delivery_unknown','decision_unknown','auth_required']);
+const pollable=new Set(['received','reviewing','analyzed','intake_recorded','delivery_unknown','decision_unknown','needs_repreview']);
+const validId=id=>typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id);
+const kindLabel=kind=>kind==='move'?'改期':'插单';
+const fmtDate=s=>typeof s==='string'&&Number.isFinite(Date.parse(s))?bj.format(new Date(s))+'（北京时间）':'';
+
+function bindHandoff(panel,wipeEstimate) {
   const wrap=panel.querySelector('.studio-handoff');
-  if(!wrap)return {select(){},enable(){}};
+  if(!wrap)return {select(){},enable(){},resetSelection(){}};
   const $=cls=>wrap.querySelector('.studio-'+cls);
-  const open=$('new'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
-  const edit=$('edit'),submit=$('send'),lookup=$('lookup'),out=$('handoff-status');
+  const discovery=panel.querySelector('.studio-discovery');
+  const open=$('new'),other=$('other'),draft=$('draft'),confirm=$('confirm'),verify=$('verify'),summary=$('summary');
+  const edit=$('edit'),cancel=$('cancel'),submit=$('send'),lookup=$('lookup'),draftStatus=$('draft-status');
+  const card=$('receipt'),cardState=$('receipt-state'),cardContext=$('receipt-context'),cardNote=$('handoff-status');
+  const history=$('history'),historyOpen=$('history-open'),historyStatus=$('history-status'),historyItems=$('history-items');
+  const historyMore=$('history-more'),historyBack=$('history-back'),historyCancel=$('history-cancel');
   const base='/api/v3/studio-coordination/';
   const storageKey='jso.studio.lastConfirmed';
-  let selected,pending,confirmedId,verifiedLabel,operationId;
-  try{confirmedId=sessionStorage.getItem(storageKey);}catch{}
-  lookup.hidden=!confirmedId;
-  const ownText={
-    received:'Kaka 已收到，等候处理。排期未变更。',
-    reviewing:'Kaka 正在协调。排期未变更。',
-    analyzed:'Kaka 已给工作室建议，等工作室决定。排期未变更。',
-    needs_review:'这笔协调需要工作室处理。排期未变更。',
-    delivery_unknown:'申请回执暂未确认。请查原回执，不要重复提交。',
-    decision_unknown:'工作室的确认回执待核对，暂不能确定是否已改排期。',
-    needs_repreview:'这版方案未采用，需要工作室重新核对。'
-  };
-  const receiptText=r=>r.state==='applied'&&r.decision?.start?
-    '工作室已确认：'+bj.format(new Date(r.decision.start))+'–'+hour.format(new Date(r.decision.end))+'（北京时间）。这是该次确认回执，实时安排以工作室排期为准。':
-    ownText[r.state]||ownText.delivery_unknown;
+  let enabled=false,generation=0,selected,pending,confirmedId,viewId,historyEpoch=0,historyNext,mode='discover',checking=false,posting=false,timer=null,remaining=0,lastState;
+  try{const saved=sessionStorage.getItem(storageKey);if(validId(saved))confirmedId=saved;}catch{}
+
+  function clearHistory(){
+    historyEpoch++;historyNext=null;historyItems.replaceChildren();historyStatus.textContent='';historyMore.hidden=true;
+  }
+  function show(modeNext){
+    if(mode==='history'&&modeNext!=='history')clearHistory();
+    mode=modeNext;discovery.hidden=enabled&&mode!=='discover';
+    open.hidden=mode!=='discover';draft.hidden=mode!=='draft';confirm.hidden=!['confirm','reauth','history-auth'].includes(mode);
+    card.hidden=mode!=='tracking';
+    edit.hidden=mode!=='confirm';
+    history.hidden=mode!=='history';
+    historyCancel.hidden=mode!=='history-auth';
+    historyOpen.hidden=mode!=='discover';
+    if(mode!=='tracking')stopPolling();
+    if(mode==='discover')draftStatus.textContent='';
+  }
+  function keep(id){
+    confirmedId=viewId=id;
+    try{if(id)sessionStorage.setItem(storageKey,id);else sessionStorage.removeItem(storageKey);}catch{}
+  }
+  function resetSelection(){selected=null;open.textContent='申请插单或改期';}
+  function stopPolling(){if(timer!==null){clearTimeout(timer);timer=null;}}
+  function schedule(){
+    stopPolling();
+    if(!enabled||mode!=='tracking'||!pollable.has(lastState)||remaining<=0)return;
+    timer=setTimeout(()=>{if(document.hidden)return;remaining--;void lookupOriginal();},30000);
+  }
+  function cardUpdate(r){
+    const {state}=r;
+    let label,note;
+    const confirmed=state==='applied'&&fmtDate(r.decision?.start)&&fmtDate(r.decision?.end);
+    if(confirmed){
+      label='排期已确认';
+      const from=new Date(r.decision.start),to=new Date(r.decision.end);
+      const end=isoDay.format(from)===isoDay.format(to)?hour.format(to):bj.format(to);
+      note='工作室已确认：'+bj.format(from)+'–'+end+'（北京时间）。实时安排以工作室排期为准。';
+    }else{[label,note]=stateCopy[state]||stateCopy.delivery_unknown;}
+    const {request}=r;
+    const meta=request&&fmtDate(request.startsAt)&&Number.isInteger(request.duration)
+      ?kindLabel(request.kind)+' · '+request.duration+' 分钟'+(request.urgency==='urgent'?' · 紧急':'')+'\n期望 '+fmtDate(request.startsAt):'';
+    // Do not announce identical polling results again or carry a previous identity's context.
+    if(cardState.textContent!==label)cardState.textContent=label;
+    if(cardNote.textContent!==note)cardNote.textContent=note;
+    if(cardContext.textContent!==meta)cardContext.textContent=meta;
+    cardContext.hidden=!meta;
+    lastState=state;
+    lookup.hidden=['loading','sending'].includes(state);
+    lookup.textContent=state==='auth_required'?'核验身份查看':'查这笔申请的回执';
+    other.hidden=uncertain.has(state)||!state;
+    historyOpen.hidden=mode!=='tracking'||other.hidden;
+  }
+  function track(r,fresh=false){
+    if(fresh)remaining=6;
+    show('tracking');cardUpdate(r);schedule();
+  }
   async function call(path,body){
     const res=await fetch(base+path,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(11000),
       ...(body&&{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})});
@@ -113,91 +179,161 @@ function bindHandoff(panel) {
     if(!res.ok)throw Object.assign(Error(data.code),{status:res.status,code:data.code});
     return data;
   }
-  function showVerify(){
-    verify.hidden=false;submit.hidden=true;if(confirmedId)lookup.hidden=false;
-    out.textContent='第一次提交需要同事身份验证码。验证后不会丢掉刚填的内容。';
+  async function lookupOriginal(){
+    if(!viewId||checking||posting||!enabled||mode!=='tracking')return;
+    checking=true;lookup.disabled=true;
+    const id=viewId,gen=generation;
+    const current=()=>gen===generation&&viewId===id&&mode==='tracking'&&enabled;
+    try{
+      const r=await call('matter?id='+encodeURIComponent(id)+'&view=card');
+      if(current())cardUpdate(r);
+    }catch(e){
+      if(current())cardUpdate({state:e.status===401?'auth_required':'delivery_unknown'});
+    }finally{
+      checking=false;lookup.disabled=false;
+      if(enabled&&mode==='tracking'&&lastState==='loading'&&(gen!==generation||id!==viewId))void lookupOriginal();
+      else schedule();
+    }
+  }
+  async function loadHistory(before=null){
+    if(!before)clearHistory();
+    const gen=++historyEpoch;
+    show('history');draftStatus.textContent='';historyStatus.textContent='正在查找你的申请…';historyMore.hidden=true;
+    try{
+      const r=await call('matters'+(before?'?before='+encodeURIComponent(before):''));
+      if(gen!==historyEpoch||!enabled||mode!=='history')return;
+      for(const item of r.items){
+        const line=node('li'),button=node('button');
+        button.type='button';button.className='secondary-button studio-history-item';
+        button.append(node('span',kindLabel(item.kind)+' · '+item.duration+' 分钟'+(item.urgency==='urgent'?' · 紧急':'')),
+          node('small','期望 '+fmtDate(item.startsAt)+' · 尾号 '+item.id.slice(-8)));
+        button.addEventListener('click',()=>{
+          viewId=item.id;track({state:'loading'},true);cardState.tabIndex=-1;cardState.focus();void lookupOriginal();
+        });
+        line.append(button);historyItems.append(line);
+      }
+      historyNext=r.next;historyMore.hidden=!historyNext;
+      historyStatus.textContent=historyItems.childElementCount?'选一笔查看原回执和已确认时间。':'你还没有提交过协调申请。';
+    }catch(e){
+      if(gen!==historyEpoch||!enabled||mode!=='history')return;
+      if(e.status===401){
+        verify.reset();show('history-auth');verify.hidden=false;submit.hidden=true;
+        summary.textContent='核验同事身份后，只查看你自己的申请，不会重新提交。';
+        verify.elements.code.focus();
+      }else{
+        historyStatus.textContent='暂时查不到。可返回看板，再打开「我的申请」。';
+      }
+    }
+  }
+  historyOpen.addEventListener('click',()=>{
+    if(posting)return;
+    void loadHistory();history.querySelector('h3').focus();
+  });
+  historyMore.addEventListener('click',()=>{if(historyNext)void loadHistory(historyNext);});
+  function exitHistory(){
+    verify.reset();draftStatus.textContent='';show('discover');historyOpen.focus();
+  }
+  historyBack.addEventListener('click',exitHistory);
+  historyCancel.addEventListener('click',exitHistory);
+  function showVerify(asLookup=false,notice){
+    verify.hidden=false;submit.hidden=true;
+    if(asLookup){show('reauth');summary.textContent='验证后只查原回执，不会提交新申请。';}
+    draftStatus.textContent=notice||'输入同事验证码。核验后不用重填。';
     verify.elements.code.focus();
   }
-  open.addEventListener('click',()=>{
-    draft.hidden=false;confirm.hidden=true;out.textContent='';
-    if(selected){
+  function openDraft(useSelection){
+    if(posting)return;
+    show('draft');draftStatus.textContent='';
+    if(useSelection&&selected){
       draft.elements.time.value=new Date(Date.parse(selected.item.start)+8*3600000).toISOString().slice(0,16);
       draft.elements.duration.value=selected.duration;
     }
     draft.elements.kind.focus();
+  }
+  open.addEventListener('click',()=>openDraft(true));
+  other.addEventListener('click',()=>{draft.reset();resetSelection();openDraft(false);});
+  cancel.addEventListener('click',()=>{
+    draft.reset();pending=null;
+    if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
+    else{show('discover');open.focus();}
   });
   draft.addEventListener('submit',async e=>{
     e.preventDefault();
-    const f=draft.elements, time=f.time.value,reason=f.reason.value.trim(), orderId=f.order.value.trim()||null;
+    const f=draft.elements,time=f.time.value,reason=f.reason.value.trim(),orderId=f.order.value.trim()||null;
     if(!reason||f.kind.value==='move'&&!orderId){
-      out.textContent=!reason?'请写一句调整的原因。':'改期需要提供自己的工单编号。';
+      draftStatus.textContent=!reason?'请写一句调整的原因。':'改期需要提供自己的工单编号。';
       (!reason?f.reason:f.order).focus();return;
     }
     pending={kind:f.kind.value,orderId,date:time.slice(0,10),startsAt:new Date(time+':00+08:00').toISOString(),
       duration:Number(f.duration.value),urgency:f.urgency.value,reason};
     const current=pending;
-    summary.textContent=(pending.kind==='move'?'改期':'插单')+' · '+bj.format(new Date(pending.startsAt))+'（北京） · '+
-      pending.duration+' 分钟'+(pending.urgency==='urgent'?' · 紧急':'')+(orderId?' · 工单 '+orderId:'')+'。'+reason;
-    draft.hidden=true;confirm.hidden=false;submit.hidden=true;out.textContent='正在检查同事身份…';
+    summary.textContent=kindLabel(pending.kind)+' · '+fmtDate(pending.startsAt)+' · '+pending.duration+' 分钟'+
+      (pending.urgency==='urgent'?' · 紧急':'')+(orderId?' · 工单 '+orderId:'')+'。'+reason;
+    show('confirm');submit.hidden=true;verify.hidden=true;draftStatus.textContent='正在检查同事身份…';
     try{
       const result=await call('colleague');
-      if(current!==pending)return;
-      if(result.verified){verifiedLabel=result.label;verify.hidden=true;submit.hidden=false;out.textContent='以 '+verifiedLabel+' 的身份提交。';submit.focus();}
+      if(current!==pending||mode!=='confirm'||!enabled)return;
+      if(result.verified){submit.hidden=false;draftStatus.textContent='以 '+result.label+' 的身份提交。';submit.focus();}
       else showVerify();
-    }catch{if(current===pending){out.textContent='暂时无法核验身份，还没有提交。';showVerify();}}
+    }catch{if(current===pending&&mode==='confirm'&&enabled)showVerify(false,'暂时无法核验身份，还没有提交。可输入验证码再试。');}
   });
-  edit.addEventListener('click',()=>{pending=null;operationId=undefined;confirm.hidden=true;draft.hidden=false;draft.elements.kind.focus();out.textContent='';});
+  edit.addEventListener('click',()=>{pending=null;openDraft(false);});
   verify.addEventListener('submit',async e=>{
-    e.preventDefault();const control=verify.querySelector('button');control.disabled=true;
+    e.preventDefault();const control=verify.querySelector('button'),current=mode;control.disabled=true;
     try{
       const r=await call('redeem',{code:verify.elements.code.value.trim()});
-      verify.reset();verify.hidden=true;verifiedLabel=r.label;
-      if(pending){submit.hidden=false;submit.focus();}
-      out.textContent='已验证：'+verifiedLabel+'。'+(pending?'请核对后提交。':'可以查原回执。');
-    }catch{out.textContent='验证码不正确、已使用或过期。申请没有提交。';}
+      verify.reset();verify.hidden=true;
+      if(current!==mode||!enabled)return;
+      if(current==='history-auth'){void loadHistory();}
+      else if(current==='reauth'){draftStatus.textContent='';track({state:'loading'},true);void lookupOriginal();}
+      else if(pending){submit.hidden=false;submit.focus();draftStatus.textContent='以 '+r.label+' 的身份提交。';}
+    }catch{if(current===mode)draftStatus.textContent='验证码不正确、已使用或过期。这次没有发送新申请。';}
     finally{control.disabled=false;}
   });
+  function clearDraft(){
+    pending=null;draft.reset();verify.reset();draftStatus.textContent='';
+    resetSelection();wipeEstimate();
+  }
   submit.addEventListener('click',async ()=>{
-    if(!pending||submit.disabled)return;
-    submit.disabled=true;edit.disabled=true;
+    if(!pending||posting)return;
+    posting=true;submit.disabled=true;
     // Freeze the ID before sending. Ambiguous delivery only allows lookup, never resend.
-    operationId??=crypto.randomUUID();
-    const id=operationId;
-    confirmedId=id;try{sessionStorage.setItem(storageKey,id);}catch{}
-    lookup.hidden=true;out.textContent='正在提交协调，排期不会改动…';
+    const prior=confirmedId,id=crypto.randomUUID(),gen=generation;
+    const request={kind:pending.kind,startsAt:pending.startsAt,duration:pending.duration,urgency:pending.urgency};
+    keep(id);draftStatus.textContent='';track({state:'sending',request});
     try{
       const r=await call('matter',{...pending,requestId:id,confirmed:true});
-      confirm.hidden=true;pending=null;operationId=undefined;draft.reset();
-      out.textContent=receiptText(r);
+      if(gen===generation){clearDraft();track({...r,request},true);}
     }catch(e){
+      if(gen!==generation)return;
       if(e.status===401){
-        if(e.code==='STUDIO_RECEIPT_REAUTH'){
-          pending=null;operationId=undefined;summary.textContent='申请已保留。核验身份后查原回执，不用重填。';
-        }else{confirmedId=null;try{sessionStorage.removeItem(storageKey);}catch{}}
-        showVerify();return;
-      }
-      if([400,403,404,409].includes(e.status)){
-        confirmedId=null;try{sessionStorage.removeItem(storageKey);}catch{}
-        operationId=undefined;
-        out.textContent=e.code==='STUDIO_ORDER_NOT_AVAILABLE'?'这单不在你的可提报范围内，没有提交。':
+        if(e.code==='STUDIO_RECEIPT_REAUTH'){clearDraft();track({state:'auth_required'});}
+        else {keep(prior);show('confirm');showVerify(false,'身份已失效，本次未提交。重新核验即可继续。');}
+      }else if([400,403,404].includes(e.status)){
+        keep(prior);show('confirm');draftStatus.textContent=e.code==='STUDIO_ORDER_NOT_AVAILABLE'?'这单不在你的可提报范围内，没有提交。':
           '本次申请没有受理，请核对工单和期望时间。';
-        return;
+      }else{
+        clearDraft();track({state:'delivery_unknown'},true);
       }
-      confirm.hidden=true;pending=null;operationId=undefined;draft.reset();out.textContent=ownText.delivery_unknown;
-    }finally{submit.disabled=false;edit.disabled=false;lookup.hidden=!confirmedId;}
+    }finally{
+      posting=false;submit.disabled=false;
+      if(gen!==generation&&enabled&&mode==='tracking'&&lastState==='loading')void lookupOriginal();
+    }
   });
-  lookup.addEventListener('click',async ()=>{
-    if(!confirmedId)return;lookup.disabled=true;
-    try{const r=await call('matter?id='+encodeURIComponent(confirmedId));out.textContent=receiptText(r);}
-    catch(e){
-      if(e.status===401){pending=null;operationId=undefined;confirm.hidden=false;summary.textContent='核验身份后查询你刚提交的申请。';showVerify();}
-      else out.textContent=ownText.delivery_unknown;
-    }finally{lookup.disabled=false;}
+  lookup.addEventListener('click',()=>{
+    if(lastState==='auth_required'){showVerify(true);return;}
+    remaining=6;void lookupOriginal();
   });
-  return {select(item,duration){selected=item?{item,duration}:null;
-    open.textContent=item?'用这个时段申请':'申请插单或改期';
-    if(item&&!draft.hidden){
-    draft.elements.time.value=new Date(Date.parse(item.start)+8*3600000).toISOString().slice(0,16);
-    draft.elements.duration.value=duration;
-  }},enable(on){wrap.hidden=!on;}};
+  panel.ownerDocument.addEventListener('visibilitychange',()=>{
+    if(!document.hidden&&mode==='tracking'&&pollable.has(lastState)&&remaining>0){remaining--;void lookupOriginal();}
+  });
+  return {resetSelection,select(item,duration){
+    selected=item?{item,duration}:null;open.textContent=item?'用这个时段申请':'申请插单或改期';
+  },enable(on){
+    wrap.hidden=!on;
+    if(enabled===on)return;enabled=on;generation++;
+    if(!on){stopPolling();pending=null;draft.reset();verify.reset();cardUpdate({state:'loading'});show('discover');return;}
+    if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
+    else show('discover');
+  }};
 }
