@@ -9,10 +9,14 @@
 - `createHttpApp` 中隔离测试显式启用；正式 server 没有启用路径，也没有新增正式凭据。
 - 定向入口：`node --test tests/studio-coordination-read.test.mjs`。Chrome 双端：`JSO_PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node scripts/verify-studio-coordination-browser.mjs`。测试用的都是合成工单。
 
-## B · 已核实的接线缺口
-- 现有 browser-session 只接纳管理员；生产业务凭证只接纳 scheduler / administrator。不要把这些角色给一般同事。域模型已有 submitter 角色。下一切片优先复用现有邀请校验与 Cookie 模式，给已核验同事一个可复用、可撤销的提报会话（不是一单一邀请）；权限只覆盖提交自己的协调事项，不授予改期或读私有数据。商品私有订单邀请保持不变。
-- 同事点击确认后才持久化本人同意的结构化摘要；同一事项 ID 也是派发幂等锚，超时只查原回执。现有按单服务 Key 不能投递私人 Agent；先复用 Core 正式 Work 接纳，隔离新增的入口必须固定 Kaka 专用协调话题并验明发起身份。未接通前，前端不得显示「已提交」或伪造协调回执。
+## B · 隔离协调闭环
+- 现有公开看板仍免登录、只读。空档旁可直接选用时段；也可手填插单或改期需求。核对卡片显示工单号（如有关联）、北京时间、时长、紧急程度和原因。首次确认前核验同事身份，表单不跳走，不会清空。通过可信服务端签发 15 分钟单次验证码，成功后设可复用、可撤销的 7 天同事会话；同事不获得管理员权限。
+- 不从姓名或工单号推断权限。没有 JSO 权威提供的本人订单权限时拒绝关联订单请求；新插单可不关联旧单。HTTP 层可注入 `mayUseOrder` 对接既有订单授权，隔离验收使用合成映射。默认未接线时不允许任何私有订单。
+- 同事确认后才冻结结构化申请；JSO 原事项 ID 对齐 Core requestId。仅第一次尝试接纳，回包丢失只查原回执；跨浏览器身份不能看到他人回执。未确认的回执不会显示为已派发。可从原浏览器刷新查最后一笔已确认申请。
+- Core 入口仅允许可信内部服务提交/查回执，不接受浏览器来源、目标或传入正文。指定 Kaka 原生人格及固定「JSO 事务协调」Topic，通过现有 Work/History/回执处理。执行前重新向 JSO 核对身份、订单和最新事实。此联络回合仅生成建议，不带工具权限、私人话题历史或自动记忆结算；Kaka 原私人会话不受影响。JSO 只投影协调状态，不回传内部正文。
+- 隔离入口：现有 `createHttpApp` 注入 `studioCoordinationEnabled`、`studioCoordinationRuntime`；默认关闭。Core 同样默认关闭。真实同事身份来源和订单权限绑定、内部网络与正式渠道需要上线前联验。未部署、未对外开放。
+- 验证：JSO `node --test tests/studio-coordination-{read,submit}.test.mjs`；在 VCP 仓库用 Node 24 执行 `JSO_TEST_ROOT=<JSO工作树> JSO_PLAYWRIGHT_MODULE=<playwright/index.mjs> node --test --test-force-exit tests/native/core-studio-coordination.test.cjs`。测试启动同一隔离 Core、真实 JSO HTTP 和本地合成 Provider；Playwright 走 Chrome 394×734、1920×1080。
 
 ## C · 接回现有最终决策
 - JSO 记录最新可确认提案、对应排程版本及最终业务回执。Jenn 确认的对应版本仍有效才允许执行；过期重算并重新确认。看板娘只反馈业务状态，不返回 Kaka 完整内部回复。
-- B/C 自然动线、同事项只投一次、正式执行前的确认与旧版本冲突还未验收。生产及真实 Provider 均未动，不绕过现役 Core 的既有未结清操作。
+- C 段的正式执行确认与旧版本冲突还未验收。生产及真实 Provider 均未动，不绕过现役 Core 的既有未结清操作。

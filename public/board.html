@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jenn 拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r1b">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -46,6 +46,32 @@
             <input aria-label="问看板娘" placeholder="明天下午能插 45 分钟吗？" maxlength="160" required>
             <button type="submit">查询</button>
           </form>
+          <section class="studio-handoff" hidden>
+            <button class="secondary-button studio-new" type="button">申请插单或改期</button>
+            <form class="studio-draft" hidden>
+              <h3>协调申请</h3>
+              <p>只提交给工作室协调，不会修改排期。</p>
+              <label>事项 <select name="kind"><option value="insert">插单</option><option value="move">改期</option></select></label>
+              <label>关联工单编号（新需求可留空）<input name="order" autocomplete="off" maxlength="120"></label>
+              <label>希望开始（北京时间）<input name="time" type="datetime-local" required></label>
+              <label>需要几分钟 <input name="duration" type="number" min="5" max="480" required></label>
+              <label>优先程度 <select name="urgency"><option value="normal">一般</option><option value="urgent">紧急</option></select></label>
+              <label>为什么需要调整 <textarea name="reason" rows="2" maxlength="360" required></textarea></label>
+              <button type="submit">核对申请</button>
+            </form>
+            <section class="studio-confirm" hidden>
+              <h3>提交前核对</h3>
+              <p class="studio-summary"></p>
+              <form class="studio-verify" hidden>
+                <label>同事验证码 <input name="code" type="password" autocomplete="off" required></label>
+                <button type="submit">验证身份</button>
+              </form>
+              <button class="secondary-button studio-edit" type="button">返回修改</button>
+              <button class="studio-send" type="button" hidden>确认提交协调</button>
+            </section>
+            <button class="secondary-button studio-lookup" type="button" hidden>查这笔申请的回执</button>
+            <p class="studio-handoff-status" role="status"></p>
+          </section>
         </aside>
         <aside class="pending-panel" aria-labelledby="pending-title"><div class="section-title"><h2 id="pending-title">待排任务</h2><span id="pending-count" class="count-badge">0</span></div><div id="pending" class="task-grid"></div></aside>
       </div>
@@ -53,6 +79,6 @@
     </section>
   </main>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=studio-coordination-r1"></script>
+  <script type="module" src="/board.js?v=studio-coordination-r1b"></script>
 </body>
 </html>

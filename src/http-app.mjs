@@ -268,6 +268,7 @@ export function createHttpApp({
   ownerField = null,
   publicBoardEnabled = false,
   studioCoordinationEnabled = false,
+  studioCoordinationRuntime = null,
   studioClock = Date.now,
   writeAdmissionMode = 'enabled',
   writeAdmissionControl,
@@ -341,7 +342,7 @@ export function createHttpApp({
       }
 
       const schema12=Boolean(store.db?.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get());
-      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true}:{})}:{})});
+      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true}:{})}:{})}:{})});
       if(schema12&&request.method==='GET'&&url.pathname==='/kiosk'&&kioskOnline)return serveStatic(response,'kiosk-online-v3.html');
       if(schema12&&request.method==='GET'&&['/submit','/submit/print','/submit/video','/kiosk'].includes(url.pathname))return serveStatic(response,'unavailable.html');
       if (request.method === 'GET' && STATIC.has(url.pathname)) {
@@ -536,6 +537,9 @@ export function createHttpApp({
         }
         return sendMapped(response, mapKioskRunEventHttpResult(result));
       }
+
+      if(studioCoordinationEnabled&&studioCoordinationRuntime&&publicBoardEnabled&&schema12&&
+        await studioCoordinationRuntime.handle(request,response,url))return;
 
       if(url.pathname.startsWith('/api/v3/studio-coordination/')){
         if(!studioCoordinationEnabled||!publicBoardEnabled||!schema12)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});

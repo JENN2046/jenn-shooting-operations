@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=public-board-20261018-r1';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=studio-coordination-r1b';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const today=()=>protocolVersion===3?new Date(beijingParts(new Date()).date+'T12:00:00'):new Date();
@@ -20,10 +20,10 @@ let pinnedCard;
 let clockTimer;
 const expandedPending=new Set();
 let studioEnabled=false,studio=null,studioImpact=null;
-async function setStudioEnabled(enabled,epoch){
+async function setStudioEnabled(enabled,epoch,submission){
   studioEnabled=enabled;
   if(enabled&&!studio){
-    const module=await import('./studio-coordination.js?v=studio-r1');
+    const module=await import('./studio-coordination.js?v=studio-r1b');
     if(epoch!==authEpoch)return;
     studio=module.bindStudioPanel({getDate:()=>beijingParts(new Date()).date});
     studioImpact=module.addStudioImpact;
@@ -33,7 +33,7 @@ async function setStudioEnabled(enabled,epoch){
       }
     });
   }
-  studio?.enable(enabled);
+  studio?.enable(enabled,submission);
 }
 async function studioProtectedRequest(path,init){
   if(token&&!publicBoard)return fetch(path,{...init,headers:{...init.headers,Authorization:'Bearer '+token},cache:'no-store'});
@@ -324,7 +324,7 @@ async function loadBoard() {
       authEpoch++;epoch=authEpoch;token='';clearBoardReadView();$('#board-token').value='';$('#board-login').hidden=true;$('#board-logout').hidden=true;
     }
     publicBoard=nextPublicBoard;
-    await setStudioEnabled(publicBoard&&profileResult.studioCoordination===true,epoch);
+    await setStudioEnabled(publicBoard&&profileResult.studioCoordination===true,epoch,profileResult.studioCoordinationSubmit===true);
     if(epoch!==authEpoch)return;
     if(protocolVersion===3){
       $('#create-order-link').href='/manage';$('#create-order-link').textContent='＋ 新建订单';$('#create-order-link').hidden=publicBoard;document.querySelector('.pending-panel').hidden=publicBoard;
