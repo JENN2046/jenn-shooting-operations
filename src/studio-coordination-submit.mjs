@@ -5,7 +5,7 @@ import {readKakaOrderFacts} from './kaka-board-r1a.mjs';
 import {createStudioDecisionRuntime} from './studio-coordination-decision.mjs';
 
 const root='/api/v3/studio-coordination';
-const authorityRoute='/internal/studio-coordination/authorize';
+export const studioAuthorityRoute='/internal/studio-coordination/authorize';
 const ownerRoot='/api/v3/business/studio-coordination/';
 const cookieName='jso_studio_collaborator';
 const tokenPattern=/^[A-Za-z0-9_-]{43}$/;
@@ -47,6 +47,38 @@ function validate(b) {
   return {kind:b.kind,orderId:b.orderId,date:b.date,startsAt:b.startsAt,duration:b.duration,urgency:b.urgency,reason:b.reason.trim()};
 }
 
+// Shared execution-time authorization. It never writes or dispatches a Work.
+export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date.now,validOrder,onlyMatterId}) {
+  if(!trustedKey.test(authorityKey||'')||(onlyMatterId!==undefined&&!uuid.test(onlyMatterId)))
+    throw Error('STUDIO_AUTHORITY_BINDING_REQUIRED');
+  const lookup=db.prepare(`SELECT m.* FROM studio_matter m JOIN studio_collaborator c ON m.subject=c.subject
+    WHERE m.id=? AND c.revoked=0`);
+  return async (req,res,url)=>{
+    if(url.pathname===studioAuthorityRoute){
+      if(req.method!=='POST'||url.search||!isLoopback(req)||['origin','forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-real-ip'].some(h=>Object.hasOwn(req.headers,h))||
+        !serviceKey(req.headers.authorization,authorityKey)){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
+      try{
+        const b=await json(req);
+        if(!exact(b,'requestId')||typeof b.requestId!=='string'||!uuid.test(b.requestId))throw fail(400,'STUDIO_INPUT_INVALID');
+        if(onlyMatterId&&b.requestId!==onlyMatterId)throw fail(403,'STUDIO_AUTHORITY_REVOKED');
+        const row=lookup.get(b.requestId);
+        const matter=row&&JSON.parse(row.payload);
+        if(!row||!validOrder(row.subject,matter.orderId))throw fail(403,'STUDIO_AUTHORITY_REVOKED');
+        const {options,bufferMinutes,ok}=readStudioAvailability(orderDb,{date:matter.date,band:'any',duration:matter.duration},clock());
+        const order=matter.orderId&&readKakaOrderFacts(orderDb,matter.orderId,clock());
+        send(res,200,{allowed:true,facts:{matterId:row.id,submitter:row.submitted_as,...matter,
+          startsAt:forKakaTime(matter.startsAt),timeZone:'Asia/Shanghai',displayTimeZone:'北京时间 UTC+08:00',
+          ...(order&&{order:{status:order.status,sessions:order.sessions.slice(0,12).map(s=>({
+            ...s,startsAt:forKakaTime(s.startsAt),endsAt:forKakaTime(s.endsAt)}))}}),
+          planning:ok?{suggestedWindows:options.map(({start,end})=>({start:forKakaTime(start),end:forKakaTime(end)})),
+            bufferMinutes,estimated:true}:null}});
+      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_AUTHORITY_UNAVAILABLE'});}
+      return true;
+    }
+    return false;
+  };
+}
+
 // This adapter only sees verified identities from server-side provisioning, never from a chat or request payload.
 export function createStudioCoordinationRuntime({filename,origin,orderDb,core,authorityKey,
   allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false}) {
@@ -63,6 +95,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
   const validOrder=(subject,orderId)=>orderId===null||mayUseOrder(subject,orderId)===true&&
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
+  const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder});
   const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder}):null;
   const needSession=(req,expectedSubject)=>{
     const identity=db.prepare(`SELECT s.subject,c.label FROM studio_session s JOIN studio_collaborator c ON s.subject=c.subject
@@ -110,27 +143,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
       return true;
     }
     const action=url.pathname.slice(root.length+1);
-    if(url.pathname===authorityRoute){
-      if(req.method!=='POST'||url.search||!isLoopback(req)||['origin','forwarded','x-forwarded-for','x-forwarded-host'].some(h=>Object.hasOwn(req.headers,h))||
-        !serviceKey(req.headers.authorization,authorityKey)){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
-      try{
-        const b=await json(req);
-        if(!exact(b,'requestId')||typeof b.requestId!=='string'||!uuid.test(b.requestId))throw fail(400,'STUDIO_INPUT_INVALID');
-        const row=db.prepare(`SELECT m.* FROM studio_matter m JOIN studio_collaborator c ON m.subject=c.subject
-          WHERE m.id=? AND c.revoked=0`).get(b.requestId);
-        const matter=row&&JSON.parse(row.payload);
-        if(!row||!validOrder(row.subject,matter.orderId))throw fail(403,'STUDIO_AUTHORITY_REVOKED');
-        const {options,bufferMinutes,ok}=readStudioAvailability(orderDb,{date:matter.date,band:'any',duration:matter.duration},clock());
-        const order=matter.orderId&&readKakaOrderFacts(orderDb,matter.orderId,clock());
-        send(res,200,{allowed:true,facts:{matterId:row.id,submitter:row.submitted_as,...matter,
-          startsAt:forKakaTime(matter.startsAt),timeZone:'Asia/Shanghai',displayTimeZone:'北京时间 UTC+08:00',
-          ...(order&&{order:{status:order.status,sessions:order.sessions.slice(0,12).map(s=>({
-            ...s,startsAt:forKakaTime(s.startsAt),endsAt:forKakaTime(s.endsAt)}))}}),
-          planning:ok?{suggestedWindows:options.map(({start,end})=>({start:forKakaTime(start),end:forKakaTime(end)})),
-            bufferMinutes,estimated:true}:null}});
-      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_AUTHORITY_UNAVAILABLE'});}
-      return true;
-    }
+    if(await authorize(req,res,url))return true;
     if(!url.pathname.startsWith(root+'/')||!['colleague','redeem','matter','matters'].includes(action))return false;
     try{
       if(req.method==='GET'&&action==='colleague'&&!url.search){
