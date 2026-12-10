@@ -445,3 +445,42 @@ test('V1 L0 and L1 startup-ready projections retain compatibility and normal res
   }finally{f.close();}
  }
 });
+
+test('G3 binds closed studio authority settings to the one approved matter',async()=>{
+ const f=await fixture();
+ const binding={HOST:'127.0.0.1',PORT:'43881',JSO_STUDIO_AUTHORITY_MODE:'closed',
+  JSO_STUDIO_AUTHORITY_DB:join(f.root,'studio.sqlite'),
+  JSO_STUDIO_AUTHORITY_KEY_FILE:join(f.root,'authority.key'),
+  JSO_STUDIO_AUTHORITY_MATTER:'11111111-1111-4111-8111-111111111111'};
+ const saved=Object.fromEntries(Object.keys(binding).map(k=>[k,process.env[k]]));
+ const studioKeys=Object.keys(binding).filter(k=>k.startsWith('JSO_STUDIO_AUTHORITY_'));
+ try {
+  for(const k of studioKeys)delete process.env[k];
+  // A previously approved, disabled config cannot silently enable the new lane.
+  f.record.policy.runtimeConfigSha256=f.m.runtimeConfigDigest();
+  f.install();
+  assert.equal(f.m.loadCoreAcceptance(f.filename).prepared,true);
+  Object.assign(process.env,binding);
+  assert.throws(()=>f.m.loadCoreAcceptance(f.filename),/G3_CORE_ACCEPTANCE_CONFIG_CHANGED/);
+  f.record.policy.runtimeConfigSha256=f.m.runtimeConfigDigest();
+  f.install();
+  assert.equal(f.m.loadCoreAcceptance(f.filename).prepared,true);
+  for(const [key,replacement] of [
+   ['JSO_STUDIO_AUTHORITY_MATTER','22222222-2222-4222-8222-222222222222'],
+   ['JSO_STUDIO_AUTHORITY_DB',join(f.root,'different.sqlite')],
+   ['JSO_STUDIO_AUTHORITY_KEY_FILE',join(f.root,'different.key')],
+   ['PORT','43882'],
+  ]){
+   process.env[key]=replacement;
+   assert.throws(()=>f.m.loadCoreAcceptance(f.filename),/G3_CORE_ACCEPTANCE_CONFIG_CHANGED/);
+   process.env[key]=binding[key];
+  }
+  delete process.env.JSO_STUDIO_AUTHORITY_MODE;
+  assert.throws(()=>f.m.loadCoreAcceptance(f.filename),/STUDIO_CLOSED_AUTHORITY_CONFIG_REQUIRED/);
+  for(const k of studioKeys)delete process.env[k];
+  assert.throws(()=>f.m.loadCoreAcceptance(f.filename),/G3_CORE_ACCEPTANCE_CONFIG_CHANGED/);
+ }finally{
+  for(const [k,v] of Object.entries(saved)){if(v===undefined)delete process.env[k];else process.env[k]=v;}
+  f.close();
+ }
+});
