@@ -1,3 +1,4 @@
+import {studioAuthorityRoute} from './studio-coordination-submit.mjs';
 import { readStudioAvailability } from './studio-coordination-read.mjs';
 import {readPublicSchedulingBoard} from './scheduling-board-read-model.mjs';
 import { businessRoute, businessHttpStatus, safeBusinessException } from './business-http-v1.mjs';
@@ -279,6 +280,7 @@ export function createHttpApp({
   publicBoardEnabled = false,
   studioCoordinationEnabled = false,
   studioCoordinationRuntime = null,
+  closedStudioAuthority = null,
   studioClock = Date.now,
   writeAdmissionMode = 'enabled',
   writeAdmissionControl,
@@ -321,6 +323,8 @@ export function createHttpApp({
     securityHeaders(response);
     const url = new URL(request.url, 'http://local.invalid');
     try {
+      if(closedStudioAuthority&&url.pathname===studioAuthorityRoute)
+        return await closedStudioAuthority(request,response,url);
       if(browserSessionRuntime&&await browserSessionRuntime.handle(request,response,url))return;
       if(!browserSessionRuntime&&request.method==='GET'&&url.pathname==='/api/v3/session')return sendJson(response,200,{ok:true,enabled:false,authenticated:false});
       let cookieWriteGuard=null;

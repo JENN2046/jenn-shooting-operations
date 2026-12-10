@@ -1,3 +1,4 @@
+import {closedStudioAuthorityConfig,openClosedStudioAuthority} from './studio-authority-startup.mjs';
 import {kakaBoardConfig,openKakaBoardFromEnv} from './kaka-board-startup-r1.mjs';
 import {createBrowserSessionOptionsFromEnv,requireBrowserSessionRuntime,browserSessionConfigDigest} from './browser-session-v1.mjs';
 import {createOwnerFieldV1} from './owner-field-v1.mjs';
@@ -198,6 +199,7 @@ export function createOperationsServer({
   browserSessionRuntime,
   writeAdmissionMode = 'enabled',
   publicBoardEnabled = false,
+  closedStudioAuthorityConfig: studioAuthorityConfig,
   shutdownTimeoutMs = 25_000,
   shutdownObserver,
 }) {
@@ -279,14 +281,15 @@ export function createOperationsServer({
         clock: effectiveClock,
         allowedBriefHosts: schedulingAllowedBriefHosts,
       });
-  let boundary,kakaBoardRuntime;
+  let boundary,kakaBoardRuntime,studioAuthority;
   try {
+    if(studioAuthorityConfig)studioAuthority=openClosedStudioAuthority(studioAuthorityConfig,store.db,effectiveClock);
     boundary = conversationBoundaryFactory?.({store,ownerAuthenticate:schedulingAuthenticate,clock:effectiveClock});
     if(kakaBoardEnabled&&!startup.prepared)kakaBoardRuntime=openKakaBoardFromEnv(process.env,{store,databasePath,clock:effectiveClock,authenticateOperator:request=>{
       if(browserSessionRuntime?.hasCookie(request)){const guard=browserSessionRuntime.checkWrite(request);return guard.ok?guard.principal:null;}
       return schedulingAuthenticate?.(request);
     }});
-  } catch (error) { store.close(); throw error; }
+  } catch (error) { try{studioAuthority?.close();}finally{store.close();} throw error; }
   const app = createHttpApp({
     store,
     tokens,
@@ -295,6 +298,7 @@ export function createOperationsServer({
     scheduling,
     conversationBoundary: boundary,
     kakaBoardRuntime,
+    closedStudioAuthority:studioAuthority?.handle,
     browserSessionRuntime,
     ownerField:browserSessionRuntime?createOwnerFieldV1({store,runtime:browserSessionRuntime,clock:effectiveClock}):null,
     publicBoardEnabled,
@@ -304,7 +308,7 @@ export function createOperationsServer({
   const lifecycle=createDrainingHttpServer({handler:app,timeoutMs:shutdownTimeoutMs,
     onEvent:shutdownObserver,
     onDrain:()=>{if(cleanupTimer)clearInterval(cleanupTimer);},
-    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{store.close();}},
+    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{studioAuthority?.close();}finally{store.close();}}},
   });
   const server=lifecycle.server;
   cleanupTimer = !coreAccepted && cleanupIntervalMs > 0
@@ -385,6 +389,7 @@ export function startOperationsFromEnv({conversationBoundaryFactory} = {}) {
   let databasePath = process.env.DATABASE_PATH || './data/shooting-operations.sqlite';
   assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   databasePath = resolve(databasePath);
+  const studioAuthorityConfig=closedStudioAuthorityConfig(process.env);
   const uploadRoot = resolve(process.env.UPLOAD_ROOT || './data/uploads');
   const tokens = {
     viewer: process.env.VIEWER_TOKEN,
@@ -409,6 +414,7 @@ export function startOperationsFromEnv({conversationBoundaryFactory} = {}) {
     writeAdmissionMode,
     ...kioskRuntimeOptions,
     publicBoardEnabled,
+    closedStudioAuthorityConfig:studioAuthorityConfig,
     ...createBusinessRuntimeOptionsFromEnv(process.env),
     ...createBrowserSessionOptionsFromEnv(process.env),
     ...createKioskOnlineOptionsFromEnv(process.env),
