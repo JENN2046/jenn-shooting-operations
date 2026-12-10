@@ -64,14 +64,20 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
         const row=lookup.get(b.requestId);
         const matter=row&&JSON.parse(row.payload);
         if(!row||!validOrder(row.subject,matter.orderId))throw fail(403,'STUDIO_AUTHORITY_REVOKED');
-        const {options,bufferMinutes,ok}=readStudioAvailability(orderDb,{date:matter.date,band:'any',duration:matter.duration},clock());
+        const {options,bufferMinutes,requestedSlot}=readStudioAvailability(orderDb,{
+          date:matter.date,band:'any',duration:matter.duration,startsAt:matter.startsAt
+        },clock());
         const order=matter.orderId&&readKakaOrderFacts(orderDb,matter.orderId,clock());
         send(res,200,{allowed:true,facts:{matterId:row.id,submitter:row.submitted_as,...matter,
           startsAt:forKakaTime(matter.startsAt),timeZone:'Asia/Shanghai',displayTimeZone:'北京时间 UTC+08:00',
           ...(order&&{order:{status:order.status,sessions:order.sessions.slice(0,12).map(s=>({
             ...s,startsAt:forKakaTime(s.startsAt),endsAt:forKakaTime(s.endsAt)}))}}),
-          planning:ok?{suggestedWindows:options.map(({start,end})=>({start:forKakaTime(start),end:forKakaTime(end)})),
-            bufferMinutes,estimated:true}:null}});
+          planning:requestedSlot?{
+            suggestedWindows:(options??[]).map(({start,end})=>({start:forKakaTime(start),end:forKakaTime(end)})),
+            bufferMinutes:bufferMinutes??null,estimated:true,
+            requestedSlot:{...requestedSlot,start:forKakaTime(requestedSlot.start),end:forKakaTime(requestedSlot.end),
+              reservedUntil:requestedSlot.reservedUntil===null?null:forKakaTime(requestedSlot.reservedUntil)}
+          }:null}});
       }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_AUTHORITY_UNAVAILABLE'});}
       return true;
     }

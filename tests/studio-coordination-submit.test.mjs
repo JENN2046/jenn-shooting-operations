@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {createHttpApp} from '../src/http-app.mjs';
-import {createStudioCoordinationRuntime} from '../src/studio-coordination-submit.mjs';
+import {createStudioCoordinationRuntime,createStudioCoordinationCoreClient} from '../src/studio-coordination-submit.mjs';
 import {publicFixture} from './support/public-board-fixture.mjs';
 
 test('colleague enrollment, consent, original-receipt-only recovery and default-off feature gate',async()=>{
@@ -104,4 +104,33 @@ test('colleague enrollment, consent, original-receipt-only recovery and default-
   }finally{
     server.closeAllConnections();await new Promise(r=>server.close(r));runtime.close();f.close();
   }
+});
+
+test('closed readback client reads original empty and completed receipts without a submit',async t=>{
+ const requestId=randomUUID(),credential='T'.repeat(43),storageId='synthetic-core-storage';
+ let completed=false;
+ const seen=[];
+ const server=createServer(async(req,res)=>{
+   const chunks=[];
+   for await(const chunk of req)chunks.push(chunk);
+   seen.push({path:req.url,method:req.method,authorization:req.headers.authorization,
+     storageId:req.headers['x-vcp-core-storage-id'],body:JSON.parse(Buffer.concat(chunks))});
+   const state=completed?{state:'completed'}:null;
+   const body=req.url.endsWith('/receipt')?{receipt:state}:
+     {review:state&&{...state,advice:'Synthetic coordination advice'}};
+   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(body));
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const origin='http://127.0.0.1:'+server.address().port;
+ const client=createStudioCoordinationCoreClient({origin,credential,storageId});
+ assert.equal(await client.receipt(requestId),null);
+ assert.equal(await client.review(requestId),null);
+ completed=true;
+ assert.deepEqual(await client.receipt(requestId),{state:'completed'});
+ assert.deepEqual(await client.review(requestId),{state:'completed',advice:'Synthetic coordination advice'});
+ assert.deepEqual(seen,['receipt','review','receipt','review'].map(action=>({
+   path:'/internal/core/studio-coordination/'+action,method:'POST',authorization:'Bearer '+credential,
+   storageId,body:{requestId}
+ })));
 });

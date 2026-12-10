@@ -5,13 +5,13 @@ import {spawn,spawnSync} from 'node:child_process';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {seedClosedStudio,matter,other,startsAt} from './support/studio-closed-fixture.mjs';
+import {seedClosedStudio,matter,other} from './support/studio-closed-fixture.mjs';
 
 test('default server entry mounts only explicit loopback authority for one pre-existing matter', {timeout:15000}, async t=>{
   const dir=mkdtempSync(join(tmpdir(),'jso-closed-authority-'));
   let child;
   t.after(async()=>{if(child&&child.exitCode===null){const done=once(child,'exit');child.kill('SIGTERM');await done;}rmSync(dir,{recursive:true,force:true});});
-  const key=seedClosedStudio(dir);
+  const {key,date,startsAt}=seedClosedStudio(dir);
   const common={PATH:process.env.PATH,HOST:'127.0.0.1',PORT:'0',
     KIOSK_SERVICE_CONTEXT:'WO03_ISOLATED_ACCEPTANCE',ORPHAN_CLEANUP_MODE:'disabled',
     DATABASE_PATH:join(dir,'schedule.sqlite'),JSO_PUBLIC_BOARD:'enabled'};
@@ -42,7 +42,13 @@ test('default server entry mounts only explicit loopback authority for one pre-e
   const success=await authorize(matter,key);
   assert.equal(success.status,200);
   const {facts}=await success.json();
-  assert.equal(facts.startsAt,'2026-12-22T13:30:00.000+08:00');
+  assert.equal(facts.startsAt,date+'T13:30:00.000+08:00');
+  assert.deepEqual(facts.planning.requestedSlot,{
+    start:date+'T13:30:00.000+08:00',end:date+'T14:30:00.000+08:00',
+    bufferMinutes:20,reservedUntil:date+'T14:50:00.000+08:00',feasibility:'feasible'
+  });
+  assert.deepEqual(facts.planning.suggestedWindows.map(slot=>slot.start),
+    [date+'T09:00:00.000+08:00',date+'T10:20:00.000+08:00']);
   assert.equal(Date.parse(facts.startsAt),Date.parse(startsAt));
   assert.equal((await authorize(other,key)).status,403);
   assert.equal((await authorize(matter)).status,404);
