@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {initializeWritableSchema} from '../src/sqlite-schema-v2.mjs';
+import {readStudioAvailability} from '../src/studio-coordination-read.mjs';
+import {seedStudioCalendar} from './support/studio-closed-fixture.mjs';
 import { createHttpApp } from '../src/http-app.mjs';
 import { createSchedulingV2Application } from '../src/server.mjs';
 import { createTrustedPrincipal } from '../src/authorization-v2.mjs';
@@ -71,4 +75,61 @@ test('read-only Board Agent checks real buffers, scopes shift impact, and change
    await new Promise(resolve=>server.close(resolve));
    fixture.close();
  }
+});
+
+test('exact requests reuse the active calendar, occupied intervals and buffers without writing', t=>{
+ const db=new DatabaseSync(':memory:');
+ t.after(()=>db.close());
+ initializeWritableSchema(db);
+ seedStudioCalendar(db,date);
+ const time=(clock,day=date)=>new Date(day+'T'+clock+':00+08:00').toISOString();
+ const input={date,band:'any',duration:60};
+ const now=Date.parse(time('07:30'));
+ const requested=(clock,at=now)=>readStudioAvailability(db,{...input,startsAt:time(clock)},at);
+ const project=(clock,at)=>requested(clock,at).requestedSlot;
+ const before=readStudioAvailability(db,input,now);
+ assert.deepEqual(before,{ok:true,options:[
+   {start:time('09:00'),end:time('10:00')},{start:time('10:20'),end:time('11:20')}
+ ],bufferMinutes:20,estimated:true});
+ assert.deepEqual(requested('13:30'),{...before,requestedSlot:{
+   start:time('13:30'),end:time('14:30'),bufferMinutes:20,reservedUntil:time('14:50'),feasibility:'feasible'
+ }});
+ assert.equal(project('16:40').feasibility,'feasible'); // Buffer ends at 18:00 exactly.
+ assert.equal(project('16:41').feasibility,'infeasible');
+ assert.equal(project('12:15').feasibility,'infeasible');
+ assert.equal(project('13:30',Date.parse(time('13:31'))).feasibility,'infeasible');
+ assert.equal(project('13:32',Date.parse(time('13:31'))).feasibility,'feasible');
+ assert.deepEqual(readStudioAvailability(db,{...input,startsAt:time('13:30')},Date.parse(time('00:00','2026-10-13'))),
+   {ok:false,code:'STUDIO_DATE_RANGE'});
+ assert.deepEqual(readStudioAvailability(db,{...input,startsAt:time('13:30','2026-10-13')},now),
+   {ok:false,code:'STUDIO_INPUT_INVALID'});
+
+ const put=db.prepare(`INSERT INTO schedule_items
+   (id,source_ordinal,resource_id,resource_resolution_status,planned_start,planned_end,buffer_after_minutes,
+    buffer_source,schedule_status,schedule_status_provenance,lock_status_provenance,note,allocation_mode,source,imported_at)
+   VALUES ('synthetic-occupancy',0,?,?,?,?,?,'synthetic','confirmed','domain_command','legacy_unknown','','single','human',?)`);
+ const occupied=(start,end,buffer,resource='Jenn')=>{
+   db.exec('DELETE FROM schedule_items');
+   put.run(resource,resource===null?'unresolved':'resolved',start,end,buffer,time('07:00'));
+ };
+ occupied(time('14:00'),time('15:00'),0);
+ assert.equal(project('13:30').feasibility,'infeasible');
+ occupied(time('14:35'),time('15:00'),0);
+ assert.equal(project('13:30').feasibility,'infeasible'); // Only the requested buffer overlaps.
+ occupied(time('13:00'),time('13:20'),14);
+ assert.equal(project('13:32',Date.parse(time('13:31'))).feasibility,'infeasible'); // Before the rounded next candidate.
+ occupied(time('15:00'),time('15:30'),null);
+ assert.deepEqual(project('13:30'),{start:time('13:30'),end:time('14:30'),bufferMinutes:null,reservedUntil:null,feasibility:'unknown'});
+ occupied(time('21:00','2026-10-11'),time('23:00','2026-10-11'),960,null);
+ assert.equal(project('13:30').feasibility,'unknown');
+ assert.deepEqual(readStudioAvailability(db,input,now),before);
+ occupied('invalid',time('15:30'),20);
+ assert.equal(project('13:30').feasibility,'unknown');
+
+ const snapshot=()=>['schedule_items','requests_v2','schedule_reschedule_operations'].map(table=>
+   db.prepare('SELECT * FROM '+table).all());
+ const facts=snapshot(),changes=db.prepare('SELECT total_changes() n').get().n;
+ requested('13:30');
+ assert.deepEqual(snapshot(),facts);
+ assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);
 });
