@@ -62,19 +62,25 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
   }
   async function sendNext(sendPrivate) {
     if(writeAdmission()!==true)return {state:'disabled'};
-    const row=db.prepare(`SELECT d.* FROM studio_shooting_delivery d JOIN studio_shooting_intake i ON i.id=d.intake_id
+    let row,recipient,hasUnmapped=false;
+    // Leave unmapped deliveries pending without blocking other recipients. Breaking the
+    // iterator releases the read before the durable claim below.
+    const pending=db.prepare(`SELECT d.*,i.subject FROM studio_shooting_delivery d JOIN studio_shooting_intake i ON i.id=d.intake_id
       JOIN studio_collaborator c ON c.subject=i.subject WHERE d.notify='pending' AND c.revoked=0
       AND NOT EXISTS (SELECT 1 FROM studio_shooting_delivery newer WHERE newer.intake_id=d.intake_id
-        AND newer.color=d.color AND newer.version>d.version) ORDER BY d.confirmed,d.id LIMIT 1`).get();
-    if(!row)return {state:'empty'};
-    const application=active(row.intake_id);
-    const recipient=recipientFor(application.subject);
-    if(typeof recipient!=='string'||!key.test(recipient))return {state:'unverified'};
+        AND newer.color=d.color AND newer.version>d.version) ORDER BY d.confirmed,d.id`);
+    for(const candidate of pending.iterate()){
+      const mapped=recipientFor(candidate.subject);
+      if(typeof mapped==='string'&&key.test(mapped)){row=candidate;recipient=mapped;break;}
+      hasUnmapped=true;
+    }
+    if(!row)return {state:hasUnmapped?'unverified':'empty'};
     // Fail closed across a crash or transport timeout: no second dispatch of an unknown outcome.
     const claimed=db.prepare("UPDATE studio_shooting_delivery SET notify='unknown' WHERE id=? AND notify='pending'").run(row.id);
     if(claimed.changes!==1)return {state:'busy'};
     try {
-      if(writeAdmission()!==true||active(row.intake_id)?.revoked!==0||recipientFor(application.subject)!==recipient)
+      const application=active(row.intake_id);
+      if(writeAdmission()!==true||application?.revoked!==0||application.subject!==row.subject||recipientFor(row.subject)!==recipient)
         return {state:'unknown',id:row.id};
       const receipt=await sendPrivate({id:row.id,recipient,text:
         `${JSON.parse(application.payload).sku} ${row.color}成片可领取（第 ${row.version} 版）：\n${row.path}`});

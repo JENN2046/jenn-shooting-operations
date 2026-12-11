@@ -46,3 +46,34 @@ test('confirmed shared-drive delivery is per color and version, only to the orig
   assert.equal(unknowns,1);
   assert.equal(d.view('chen','REQ-1').state,'partially_ready');
 });
+
+test('an unmapped older recipient leaves its delivery pending without blocking verified recipients',async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  db.exec(`PRAGMA foreign_keys=ON;
+    CREATE TABLE studio_collaborator (subject TEXT PRIMARY KEY,revoked INTEGER NOT NULL DEFAULT 0) STRICT;
+    INSERT INTO studio_collaborator(subject) VALUES('older'),('later');
+    CREATE TABLE studio_shooting_intake(id TEXT PRIMARY KEY,subject TEXT,payload TEXT) STRICT;`);
+  const mappings=new Map([['later','verified-later']]);
+  let time=0;
+  const d=createStudioShootingDelivery({db,clock:()=>++time,writeAdmission:()=>true,
+    authorizeOwner:owner=>assert.equal(owner.subjectId,'Jenn'),
+    reviewStatus:()=>({state:'shooting_completed'}),shareRoots:['smb://fixture.example/studio'],
+    recipientFor:subject=>mappings.get(subject)});
+  for(const subject of ['older','later']){
+    db.prepare('INSERT INTO studio_shooting_intake VALUES(?,?,?)')
+      .run(subject,subject,JSON.stringify({sku:subject,variants:[{color:'白色'}]}));
+    d.confirm({owner:{subjectId:'Jenn'},id:subject,color:'白色',version:1,confirmed:true,
+      path:'smb://fixture.example/studio/'+subject});
+  }
+  const sent=[];
+  const send=async intent=>{sent.push(intent.recipient);return {state:'accepted',receiptId:'ok-'+intent.id};};
+  assert.equal((await d.sendNext(send)).state,'accepted');
+  assert.deepEqual(sent,['verified-later']);
+  assert.equal((await d.sendNext(send)).state,'unverified');
+  assert.equal(d.view('older','older').items[0].notification,'pending');
+  assert.equal(d.view('later','later').state,'delivered');
+  mappings.set('older','verified-older');
+  assert.equal((await d.sendNext(send)).state,'accepted');
+  assert.equal((await d.sendNext(send)).state,'empty');
+  assert.deepEqual(sent,['verified-later','verified-older']);
+});
