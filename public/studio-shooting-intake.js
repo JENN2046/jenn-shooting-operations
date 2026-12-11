@@ -49,16 +49,20 @@ function addVariant() {
   syncRows();
 }
 function message(text) { status.textContent=text; }
-function showReceipt(receipt) {
+function renderReceipt(receipt,summary,lines) {
   const phases={received:'申请已收到，尚未占档',approved:'工作室已审核，尚未确认排期',scheduled:'已正式排期',
     shooting_completed:'拍摄已完成，成片尚未全部交付',order_closed:'工单已关闭',review_required:'审核待处理',review_unknown:'审核结果待核对'};
-  message((receipt.delivery?.state==='delivered'?'成片已交付':phases[receipt.state]||'申请进度待核对')+'。编号：'+receipt.id);
-  details.replaceChildren();
-  const line=text=>{const item=document.createElement('li');item.textContent=text;details.append(item);};
+  summary.textContent=(receipt.delivery?.state==='delivered'?'成片已交付':phases[receipt.state]||'申请进度待核对')+'。编号：'+receipt.id;
+  lines.replaceChildren();
+  const line=text=>{const item=document.createElement('li');item.textContent=text;lines.append(item);};
   const time=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-  for(const session of receipt.sessions??[])line('北京时间 '+time.format(new Date(session.startsAt))+' 至 '+time.format(new Date(session.endsAt)));
+  if(receipt.request?.desiredDate)line('期望交付：'+receipt.request.desiredDate);
+  for(const session of receipt.sessions??[])line('已确认拍摄（北京时间）：'+time.format(new Date(session.startsAt))+' 至 '+time.format(new Date(session.endsAt)));
   for(const item of receipt.delivery?.items??[])line(item.color+'（第 '+item.version+' 版）：'+item.path+
     ({pending:'，待通知',not_sent:'，通知未发出',superseded:'，已被新版替代',unknown:'，通知结果待核对',accepted:'，钉钉已接收通知'}[item.notification]||''));
+}
+function showReceipt(receipt) {
+  renderReceipt(receipt,status,details);
   form.hidden=true; check.hidden=true; next.hidden=false;
   sessionStorage.removeItem(key);
 }
@@ -80,18 +84,18 @@ document.querySelector('#add-variant').addEventListener('click',addVariant);
 check.addEventListener('click',readReceipt);
 document.querySelector('#lookup-request').addEventListener('submit',async event=>{
   event.preventDefault();
-  const id=new FormData(event.currentTarget).get('id')?.trim();
-  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)){message('申请编号格式不正确。');return;}
   if(busy)return;
+  const id=new FormData(event.currentTarget).get('id')?.trim();
+  const summary=document.querySelector('#lookup-status'),lines=document.querySelector('#lookup-details');
+  lines.replaceChildren();
+  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)){summary.textContent='申请编号格式不正确。';return;}
+  summary.textContent='正在查进度…';
   busy=true;
   try{
     const r=await fetch(endpoint+'?id='+encodeURIComponent(id),{cache:'no-store'});
-    if(r.ok){
-      const pendingId=sessionStorage.getItem(key);
-      showReceipt(await r.json());
-      if(pendingId&&pendingId!==id){sessionStorage.setItem(key,pendingId);check.hidden=false;}
-    }else{details.replaceChildren();message('没有查到这笔申请，请核对编号和登录账号。');}
-  }catch{message('暂时无法查询。');}
+    if(r.ok)renderReceipt(await r.json(),summary,lines);
+    else summary.textContent='没有查到这笔申请，请核对编号和登录账号。';
+  }catch{summary.textContent='暂时无法查询。';}
   finally{busy=false;}
 });
 next.addEventListener('click',()=>location.reload());

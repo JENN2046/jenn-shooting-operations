@@ -45,3 +45,6 @@
  .shooting-review #management-shell .review-card{grid-template-columns:1fr}
  .review-action{border-left:0;border-top:1px solid var(--jso-line)}
 }
+.review-controls [role=status]{grid-column:1/-1;margin:0;color:var(--jso-amber)}
+.review-controls [role=status]:empty{display:none}
+.shooting-review .review-schedule{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--jso-line);border-radius:8px;color:var(--jso-amber);font-weight:600}

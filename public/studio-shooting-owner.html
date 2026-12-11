@@ -27,8 +27,8 @@
   <template id="approval">
     <form class="review-controls">
       <label>正式工单名称 <input name="name" required maxlength="120"></label>
-      <label>主要拍摄类型 <select name="subtype" required><option>细节图</option><option>产品3D主图</option><option>功能图</option><option>场景</option><option>模特</option></select></label>
-      <label>交付张数 <input name="count" type="number" min="1" max="1000" required></label>
+      <label>主要拍摄类型 <select name="subtype" required><option value="">请选择主图种</option><option>细节图</option><option>产品3D主图</option><option>功能图</option><option>场景</option><option>模特</option></select></label>
+      <label>交付总张数 <input name="count" type="number" min="1" max="999" placeholder="按成片填写，1–999" required></label>
       <label>实际样品状态 <select name="sampleStatus" required>
         <option value="">请核实后选择</option>
         <option value="unavailable">未到齐或待核实</option>

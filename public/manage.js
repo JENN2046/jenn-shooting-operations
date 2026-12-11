@@ -322,7 +322,10 @@ function render(){
  $('#plan-from').value=state.businessToday;$('#plan-through').value=state.businessToday;
  const inactive=state.configs.filter(c=>!c.active&&!c.everActive);published=null;$('#saved-preview').hidden=true;
  $('#saved-version').replaceChildren(...inactive.map(c=>{const o=row('option',`保存于 ${local(c.publishedAt)} · ${c.configVersion.slice(-8)}`);o.value=c.configVersion;return o;}));$('#published').hidden=!inactive.length||state.principal.role!=='administrator';
- renderOrderPanel();renderDaily(state);invalidate();goWorkbench(workbenchView??workbenchLocation(),{historyMode:'replace'});syncBusy();
+ const firstView=workbenchView===null;
+ renderOrderPanel();renderDaily(state);invalidate();goWorkbench(workbenchView??workbenchLocation(),{historyMode:'replace'});
+ if(firstView&&workbenchView==='orders')openReviewedOrder();
+ syncBusy();
 }
 // All user times are explicit Asia/Shanghai; host timezone is irrelevant.
 function local(iso){if(!iso||!Number.isFinite(Date.parse(iso)))return '时间待核对';const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso)).map(v=>[v.type,v.value]));return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;}
@@ -531,6 +534,15 @@ async function uploadReferences(){
 const orderFields={sku:'sku',name:'name',requestedBy:'requested',desiredDate:'date',aspectRatio:'ratio',sampleStatus:'sample',priority:'priority',lightingPreset:'light',reflectivity:'reflectivity',coreBriefSummary:'brief',note:'note'};
 let orderTask=null,orderDraftDirty=false;
 const orderDurationForm=id=>[...$('#requests').children].find(form=>form.dataset.requestId===id);
+// A review link selects a visible order once. It never opens an editor,
+// generates a proposal or submits a decision on behalf of the reviewer.
+function openReviewedOrder(){
+ const hash=globalThis.location?.hash;
+ if(!hash?.startsWith('#shooting-order=')||$('#order-panel').hidden)return;
+ const order=state.orderFacts?.find(r=>hash==='#shooting-order='+encodeURIComponent(r.id));
+ if(!order){say('未找到这笔已登记工单，请核对账号和订单队列。');return;}
+ showOrderTask('review',order.id);
+}
 function showOrderTask(mode,id=null,moveFocus=true){
  orderTask=mode?{mode,id,expanded:true}:null;
  syncOrderTask();
@@ -553,7 +565,8 @@ function syncOrderTask(){
  for(const form of $('#requests').children)form.hidden=mode!=='duration'||form.dataset.requestId!==id;
  $('#order-workhint').textContent=mode==='duration'?'仅修改这单的预计拍摄时间。':mode==='sample'?'核实这单的样品后明确保存。':mode==='edit'?'修改这一单，不影响其他订单。':mode==='new'?'填写拍摄需求和样品状态。':mode==='result'?'已保存。接下来按这单当前状态处理。':'从队列选一单处理，或登记新订单。';
  const next=$('#order-next-action');next.replaceChildren();
- if(mode==='result'&&order){
+ if(mode==='review')$('#order-workhint').textContent=order?'来自申请审核 · 工单 '+order.id:'请刷新核对工单状态。';
+ if((mode==='result'||mode==='review')&&order){
   const status=orderStage(order);
   const item=orderStages[status];
   next.append(row('p','当前阶段：'+item[0]));

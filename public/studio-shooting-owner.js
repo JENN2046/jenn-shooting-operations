@@ -6,20 +6,110 @@ const states={received:'待审核',approved:'已登记，待排期',scheduled:'�
   review_required:'审核待处理',review_unknown:'审核结果待核对'};
 const notices={pending:'待发通知',accepted:'钉钉已受理通知',not_sent:'通知未发出',unknown:'通知结果待核对，勿重发',withheld:'已暂停通知'};
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
+const shotTypes=new Map([['3D图','产品3D主图'],['细节图','细节图'],['场景图','场景'],['功能图','功能图']]);
+function primaryType(variants){
+  const shots=new Set(variants.flatMap(v=>v.shots));
+  return shots.size===1?shotTypes.get([...shots][0])??'':'';
+}
+const time=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const rejections={
+  STUDIO_SHOOTING_APPROVAL_INVALID:'工单未登记。请核对名称、主图种、交付总张数、样品状态、灯光与摘要。',
+  STUDIO_DELIVERY_INVALID:'交付未登记。请核对颜色和版本，并填写公司允许的共享盘目录（SMB 或 Windows 共享路径）。',
+  STUDIO_DELIVERY_VERSION_CHANGED:'此版本已有其他路径。请刷新核对原记录，不要覆盖或重复登记。',
+  STUDIO_DELIVERY_VERSION_OUT_OF_SEQUENCE:'版本号已变化。请刷新核对当前版本，再确认是否有新成片。',
+  STUDIO_DELIVERY_ORDER_REQUIRED:'工单状态暂不允许交付。请刷新核对工单。',
+  STUDIO_DELIVERY_RETRY_NOT_APPLICABLE:'这次通知不能重新排队。请刷新核对原通知。',
+  STUDIO_SHOOTING_RETRY_NOT_APPLICABLE:'这笔申请不能重新登记。请刷新核对。',
+  STUDIO_SHOOTING_NOT_FOUND:'原申请不可用。请刷新核对申请和账号。',
+  STUDIO_OWNER_REQUIRED:'请使用有审核权限的 JSO 账号重新登录。',
+  STUDIO_ORIGIN_REQUIRED:'请从 JSO 管理台重新进入审核页。',
+  WRITE_ADMISSION_DISABLED:'当前禁止写入，本次未保存。请待恢复后重新核对。'
+};
+const unknown='结果未确认，请刷新看原申请的最新状态，不要重复提交。';
 const query=async (path,body)=>{
   const r=await browserSession.request(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
   const value=await r.json();
-  if(!r.ok||!value.ok)throw new Error(value.code||'JSO 请求未确认');
+  if(!r.ok||value.ok!==true){
+    const known=value.ok===false&&Object.hasOwn(rejections,value.code)&&(r.status<500||value.code==='WRITE_ADMISSION_DISABLED');
+    throw Object.assign(new Error(value.code),{rejection:known?rejections[value.code]:null});
+  }
   return value;
 };
 const makeForm=id=>document.querySelector('#'+id).content.firstElementChild.cloneNode(true);
-async function interact(form,fn){
-  if(busy)return;
-  busy=true;
-  const button=form.querySelector('button[type=submit]');button.disabled=true;
-  try{const outcome=await fn(new FormData(form));await refresh(false);status.textContent=outcome;}
-  catch{status.textContent='结果未确认，请刷新看原申请的最新状态，不要重复提交。';}
-  finally{busy=false;if(button.isConnected)button.disabled=false;}
+// Keep edits in this page only, never in shared browser storage. Confirmation
+// and server-controlled version numbers must not move to another rendering.
+const drafts=new Map();
+function bindDraft(form,id,fields,selectVersion){
+  const saved=drafts.get(id);
+  if(selectVersion&&saved?.color){
+    if(![...form.elements.color.options].some(o=>o.value===saved.color&&!o.disabled)){
+      drafts.delete(id);
+    }else{
+      form.elements.color.value=saved.color;
+      selectVersion();
+      if(saved.version===form.elements.version.value)form.elements.path.value=saved.path;
+      else drafts.delete(id);
+    }
+  }else if(!selectVersion&&saved){
+    for(const name of fields)form.elements[name].value=saved[name];
+  }
+  const remember=event=>{
+    if(!fields.includes(event.target.name))return;
+    form.elements.consent.checked=false;
+    drafts.set(id,Object.fromEntries(fields.map(name=>[name,form.elements[name].value])));
+  };
+  form.addEventListener('input',remember);
+  form.addEventListener('change',remember);
+}
+function bindWrite(form,operation,submit,draftId){
+  const button=form.querySelector('button[type=submit]'), feedback=node('p','');
+  feedback.setAttribute('role','status');form.append(feedback);
+  const key=()=> 'jso.shooting.unconfirmed.'+operation();
+  const update=()=>{
+    const blocked=Boolean(sessionStorage.getItem(key()));
+    button.disabled=blocked||Boolean(form.elements.color&&!form.elements.color.value);
+    feedback.textContent=blocked?unknown:'';
+  };
+  form.elements.color?.addEventListener('change',update);
+  update();
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const fence=key();
+    if(busy||button.disabled||sessionStorage.getItem(fence))return;
+    busy=true;
+    const data=new FormData(form);
+    if(form.elements.consent)form.elements.consent.checked=false;
+    const controls=[...form.elements].filter(e=>!e.disabled);
+    controls.forEach(e=>e.disabled=true);
+    let dispatched=false,stale=false;
+    const send=async(path,body)=>{
+      // Only an opaque operation marker survives a reload, never form content.
+      sessionStorage.setItem(fence,'1');
+      dispatched=true;
+      return query(path,body);
+    };
+    try{
+      const outcome=await submit(data,send);
+      if(outcome.state!=='review_unknown')sessionStorage.removeItem(fence);
+      if(draftId&&outcome.state!=='review_required')drafts.delete(draftId);
+      status.textContent=feedback.textContent=outcome.message;
+      try{await refresh(false);}
+      catch{
+        stale=true;
+        status.textContent=feedback.textContent=outcome.message+' 列表未更新，请手动刷新核对。';
+      }
+    }catch(error){
+      if(error.rejection||error.status===401)sessionStorage.removeItem(fence);
+      status.textContent=feedback.textContent=error.rejection||(error.status===401?rejections.STUDIO_OWNER_REQUIRED:
+        dispatched?unknown:'未能读取最新状态或保存核对标记，本次未提交。请刷新后核对。');
+    }finally{
+      busy=false;
+      if(form.isConnected){
+        controls.forEach(e=>e.disabled=false);
+        button.disabled=stale||Boolean(sessionStorage.getItem(fence));
+      }
+    }
+  });
 }
 async function refresh(show=true){
   const requestId=++refreshId, cursor=cursors.at(-1);
@@ -30,7 +120,7 @@ async function refresh(show=true){
   const next=document.createDocumentFragment();
   for(const item of items){
     const card=document.createElement('section'), overview=document.createElement('div'), action=document.createElement('div');
-    card.className='review-card';
+    card.className='review-card';card.dataset.intakeId=item.id;
     overview.className='review-overview';
     action.className='review-action';
     const {sku,desiredDate,variants,attachmentIds,note}=item.request;
@@ -41,6 +131,8 @@ async function refresh(show=true){
     const fact=(label,value)=>{const group=document.createElement('div');group.append(node('dt',label),node('dd',value));facts.append(group);};
     fact('提报人',item.submittedBy);fact('期望交付',desiredDate);fact('参考附件',attachmentIds.length+' 件');
     if(item.orderId)fact('正式工单',item.orderId);
+    for(const session of item.sessions??[])fact('已确认拍摄（北京时间）',
+      time.formatRange(new Date(session.startsAt),new Date(session.endsAt)));
     overview.append(facts,node('h3','拍摄内容'));
     const shots=document.createElement('ul');shots.className='review-shots';
     for(const v of variants){shots.append(node('li',v.color+' · '+v.shots.join('、')+' · 提报样品'+({ready:'已到',pending:'未到',unknown:'待确认'}[v.sample])+(v.sampleEta?'（预计 '+v.sampleEta+'）':'')));}
@@ -55,11 +147,10 @@ async function refresh(show=true){
         if(d.notification==='not_sent'&&d.retryId){
           const retry=document.createElement('form'),button=node('button','重新排队通知：'+color+' 第 '+d.version+' 版');
           button.type='submit';button.className='secondary';retry.append(button);
-          retry.addEventListener('submit',e=>{
-            e.preventDefault();void interact(retry,async()=>{
-              await query(base+'/'+item.id+'/delivery',{color,version:d.version,path:d.path,retryId:d.retryId,confirmed:true});
-              return '本版通知已重新排队，请刷新查看结果。';
-            });
+          bindWrite(retry,()=>item.id+'.retry.'+d.retryId,async(_,send)=>{
+            const result=await send(base+'/'+item.id+'/delivery',{color,version:d.version,path:d.path,retryId:d.retryId,confirmed:true});
+            if(!Array.isArray(result.delivery?.items))throw Error('Missing delivery receipt');
+            return {message:'本版通知已重新排队，请刷新查看结果。'};
           });
           overview.append(retry);
         }
@@ -79,23 +170,32 @@ async function refresh(show=true){
       const retry=item.state==='review_required';
       const form=makeForm('approval');form.elements.name.value=sku;
       if(retry)form.querySelector('button[type=submit]').textContent='确认重新登记';
-      form.elements.count.value=String(variants.reduce((n,v)=>n+v.shots.length,0));
+      form.elements.subtype.value=primaryType(variants);
       form.elements.brief.value=variants.map(v=>v.color+' '+v.shots.join('、')).join('；').slice(0,100);
-      form.addEventListener('submit',e=>{
-        e.preventDefault();void interact(form,async data=>{
-          const {revisions}=await query('/api/v3/business/state');
-          const subtype=data.get('subtype');
-          const result=await query(base+'/'+item.id+'/approve',{confirmed:data.has('consent'),...(retry&&{retryRejected:true}),
-            expectedScheduleRevision:revisions.scheduleRevision,expectedProjectionRevision:revisions.projectionRevision,
-            submission:{schemaVersion:3,productionType:'平面',name:data.get('name'),
-              kind:['场景','模特'].includes(subtype)?subtype:'静物',shootingSubtype:subtype,
-              aspectRatio:'待定',deliverables:{type:'flat',count:Number(data.get('count'))},
-              note,coreBriefSummary:data.get('brief'),sampleStatus:data.get('sampleStatus'),
-              lightingPreset:data.get('lighting'),reflectivity:'unknown',priority:'p1'}});
-          return result.state==='approved'?'正式工单已登记，尚未占档。':'审核状态：'+(states[result.state]||result.state);
-        });
-      });
+      const draftId=item.id+'.approval';
+      bindDraft(form,draftId,['name','subtype','count','sampleStatus','lighting','brief']);
+      bindWrite(form,()=>draftId+'.'+item.state,async(data,send)=>{
+        const {revisions}=await query('/api/v3/business/state');
+        const subtype=data.get('subtype');
+        const result=await send(base+'/'+item.id+'/approve',{confirmed:data.has('consent'),...(retry&&{retryRejected:true}),
+          expectedScheduleRevision:revisions.scheduleRevision,expectedProjectionRevision:revisions.projectionRevision,
+          submission:{schemaVersion:3,productionType:'平面',name:data.get('name'),
+            kind:['场景','模特'].includes(subtype)?subtype:'静物',shootingSubtype:subtype,
+            aspectRatio:'待定',deliverables:{type:'flat',count:Number(data.get('count'))},
+            note,coreBriefSummary:data.get('brief'),sampleStatus:data.get('sampleStatus'),
+            lightingPreset:data.get('lighting'),reflectivity:'unknown',priority:'p1'}});
+        if(!Object.hasOwn(states,result.state)||result.state==='received'||(result.state==='approved'&&!result.orderId))throw Error('Missing approval receipt');
+        const message={approved:'正式工单已登记，尚未占档。请前往这笔工单安排拍摄。',
+          review_required:'未登记。请核对资料与当前排期，确认后再登记。',review_unknown:unknown};
+        return {state:result.state,message:message[result.state]||'审核状态：'+states[result.state]};
+      },draftId);
       action.append(node('h3','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'登记成功后，再去排程确认具体时段。'),form);
+    }
+    if(item.state==='approved'&&item.orderId){
+      const link=node('a','去安排这笔工单 ↗');
+      link.href='/manage/orders#shooting-order='+encodeURIComponent(item.orderId);
+      link.target='_blank';link.rel='noopener';link.className='review-schedule';
+      action.append(node('h3','待安排拍摄'),node('p','核实样品和时长后查看排程提案。只有手动采用提案才占档。'),link);
     }
     if(item.deliveries&&['scheduled','shooting_completed'].includes(item.state)){
       const form=makeForm('delivery');
@@ -112,13 +212,14 @@ async function refresh(show=true){
       };
       form.elements.color.addEventListener('change',selectVersion);
       selectVersion();
-      form.addEventListener('submit',e=>{
-        e.preventDefault();void interact(form,async data=>{
-          await query(base+'/'+item.id+'/delivery',{color:data.get('color'),version:Number(data.get('version')),
-            path:data.get('path'),confirmed:data.has('consent')});
-          return '可领取路径已登记，通知状态请看申请记录。';
-        });
-      });
+      const draftId=item.id+'.delivery';
+      bindDraft(form,draftId,['color','version','path'],selectVersion);
+      bindWrite(form,()=>draftId+'.'+form.elements.color.selectedIndex+'.'+form.elements.version.value,async(data,send)=>{
+        const result=await send(base+'/'+item.id+'/delivery',{color:data.get('color'),version:Number(data.get('version')),
+          path:data.get('path'),confirmed:data.has('consent')});
+        if(!Array.isArray(result.delivery?.items))throw Error('Missing delivery receipt');
+        return {message:'可领取路径已登记，通知状态请看申请记录。'};
+      },draftId);
       action.append(node('h3','成片交付'),node('p','仅在有新成片可领取时登记路径。请勿通过新增版本重发通知。'),form);
     }
     if(action.childElementCount)card.append(action);
@@ -134,10 +235,10 @@ async function movePage(target) {
   if(busy)return;
   busy=true;
   const before=cursors;cursors=target;previous.disabled=true;nextPage.disabled=true;
-  try{await refresh();}catch{cursors=before;previous.disabled=cursors.length===1;nextPage.disabled=!nextCursor;status.textContent='未能翻页，请重试。';}
+  try{await refresh();}catch{cursors=before;previous.disabled=cursors.length===1;nextPage.disabled=!nextCursor;status.textContent='未能更新列表，请检查登录状态后刷新。';}
   finally{busy=false;}
 }
 previous.addEventListener('click',()=>{if(cursors.length>1)void movePage(cursors.slice(0,-1));});
 nextPage.addEventListener('click',()=>{if(nextCursor)void movePage([...cursors,nextCursor]);});
-document.querySelector('#refresh').addEventListener('click',()=>{if(!busy){cursors=[null];void load();}});
+document.querySelector('#refresh').addEventListener('click',()=>{if(!busy)void movePage(cursors);});
 void load();
