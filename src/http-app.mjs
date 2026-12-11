@@ -280,6 +280,7 @@ export function createHttpApp({
   publicBoardEnabled = false,
   studioCoordinationEnabled = false,
   studioCoordinationRuntime = null,
+  studioShootingRuntime = null,
   closedStudioAuthority = null,
   studioClock = Date.now,
   writeAdmissionMode = 'enabled',
@@ -356,7 +357,7 @@ export function createHttpApp({
       }
 
       const schema12=Boolean(store.db?.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get());
-      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true,...(studioCoordinationRuntime.decisionsEnabled?{studioCoordinationDecision:true}:{})}:{})}:{})}:{})});
+      if(request.method==='GET'&&url.pathname==='/api/client-profile')return sendJson(response,200,{ok:true,protocolVersion:schema12?3:1,...(schema12&&studioShootingRuntime?{studioShooting:true}:{}),...(schema12&&publicBoardEnabled?{publicBoard:true,...(studioCoordinationEnabled?{studioCoordination:true,...(studioCoordinationRuntime?{studioCoordinationSubmit:true,...(studioCoordinationRuntime.decisionsEnabled?{studioCoordinationDecision:true}:{})}:{})}:{})}:{})});
       if(schema12&&request.method==='GET'&&url.pathname==='/kiosk'&&kioskOnline)return serveStatic(response,'kiosk-online-v3.html');
       if(schema12&&request.method==='GET'&&['/submit','/submit/print','/submit/video','/kiosk'].includes(url.pathname))return serveStatic(response,'unavailable.html');
       if (request.method === 'GET' && STATIC.has(url.pathname)) {
@@ -552,9 +553,10 @@ export function createHttpApp({
         return sendMapped(response, mapKioskRunEventHttpResult(result));
       }
 
-      if(studioCoordinationEnabled&&studioCoordinationRuntime&&publicBoardEnabled&&schema12&&
-        await studioCoordinationRuntime.handle(request,response,url,{
+      const studioAuth={
+
           agent:scheduling?.agentService,
+          createOrder:input=>scheduling?.createOrder?.(input),
           authenticateOwner:async req=>(await authenticateScheduling(scheduling,req)).principal,
           isCurrentOwner:(principal,write)=>{
             if(admission.isDisabled()&&write)return false;
@@ -564,7 +566,10 @@ export function createHttpApp({
             const live=browserSessionRuntime.authenticate(request);
             return live?.subjectId===principal.subjectId&&live?.role===principal.role;
           }
-        }))return;
+        };
+      if(studioShootingRuntime&&schema12&&await studioShootingRuntime.handle(request,response,url,studioAuth))return;
+      if(studioCoordinationEnabled&&studioCoordinationRuntime&&publicBoardEnabled&&schema12&&
+        await studioCoordinationRuntime.handle(request,response,url,studioAuth))return;
 
       if(url.pathname.startsWith('/api/v3/studio-coordination/')){
         if(!studioCoordinationEnabled||!publicBoardEnabled||!schema12)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});

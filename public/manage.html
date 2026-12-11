@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>今日 · Jenn 摄影棚</title><link rel="stylesheet" href="/manage.css?v=studio-owner-sky-r11"><link rel="stylesheet" href="/jso-graphite.css?v=owner-r11-restored"><script src="/jso-owner-night-sky.js?v=20261203-r3" defer></script><script src="/jso-mobile-glass.js?v=2" defer></script></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>今日 · Jenn 摄影棚</title><link rel="stylesheet" href="/manage.css?v=studio-owner-sky-r11-order-link"><link rel="stylesheet" href="/jso-graphite.css?v=owner-r11-restored"><script src="/jso-owner-night-sky.js?v=20261203-r3" defer></script><script src="/jso-mobile-glass.js?v=2" defer></script></head>
 <body><canvas id="owner-night-sky" aria-hidden="true" hidden></canvas><header id="jso-side-links"><a id="jso-studio-side" href="/manage/today">Jenn 摄影棚</a><div id="workbench-header-tools"><a id="jso-board-side" href="/board">拍摄看板</a></div></header><div id="daily-summary" class="daily-top-strip" aria-label="今日场次统计" hidden></div>
 <main id="management-shell" data-authenticated="false"><div class="manage-intro"><h1 id="workbench-title" tabindex="-1">今日</h1><p id="workbench-description" class="muted">现在在拍什么，接下来做什么。</p></div>
 <form id="login"><label>管理访问令牌<input id="token" type="password" autocomplete="off" required></label><button id="login-button">连接工作台</button><small id="login-policy">令牌只在当前页面内存中使用。</small></form>
@@ -7,7 +7,7 @@
 <section id="workspace" hidden><div id="management-toolbar" class="toolbar" aria-label="管理状态与操作"><p id="identity"></p><small id="auto-sync-state" role="status">排班会自动更新。</small><nav id="view-switch" hidden aria-label="工作台导航">
 <a id="view-manage" href="/manage/today" aria-current="page">今日</a><a id="view-orders" href="/manage/orders">订单</a><a id="view-schedule" href="/manage/schedule">排程</a><a id="view-field" href="/manage/field">本人现场</a><a id="view-settings" href="/manage/settings">工作室设置</a>
 </nav>
-<details id="workspace-controls"><summary>更多</summary><div><button id="workbench-font-switch" type="button" aria-label="切换工作台字体，当前霞鹜新晰黑" hidden>字体</button><button id="refresh" type="button">刷新状态</button><button id="owner-sky-motion" type="button" hidden>暂停星空动效</button><button id="logout" type="button">退出</button></div></details></div>
+<details id="workspace-controls"><summary>更多</summary><div><button id="workbench-font-switch" type="button" aria-label="切换工作台字体，当前霞鹜新晰黑" hidden>字体</button><button id="refresh" type="button">刷新状态</button><button id="owner-sky-motion" type="button" hidden>暂停星空动效</button><a id="shooting-review-entry" href="/api/v3/business/shooting-intake-review" hidden>拍摄申请审核</a><button id="logout" type="button">退出</button></div></details></div>
 <div id="management-view"><div id="workbench-today">
 <section id="setup" hidden><h2>一个摄影师，一份产能</h2><p>登记 Jenn 摄影师，模特、静物和场景共用同一资源，最多同时拍一场。</p><button id="register" type="button">登记摄影师</button></section>
 <section id="daily-panel" hidden aria-labelledby="daily-title">
@@ -156,4 +156,4 @@
     <div class="dialog-actions"><button id="complete-confirm" type="button" class="complete">确认完成</button><button id="complete-cancel" type="button" class="secondary">返回检查</button></div>
   </dialog>
 
-  </section></main><script type="module" src="/manage.js?v=studio-owner-sky-r11"></script></body></html>
+  </section></main><script type="module" src="/manage.js?v=studio-owner-sky-r11-order-link"></script></body></html>

@@ -9,9 +9,9 @@ import {createOrder} from './support/first-launch-v3-fixture.mjs';
 import {createApplyRunEvent} from '../src/run-event-use-case-v2.mjs';
 import {createSqliteRunEventStore} from '../src/sqlite-run-event-store-v2.mjs';
 
-async function page(f){
+async function page(f,location){
  const {ids,document}=dom(),storage=new Map(),posts=[];let loseComplete=false;
- const context=vm.createContext({document,structuredClone,Intl,Date,Number,JSON,Map,Set,Error,AbortController,
+ const context=vm.createContext({document,location,structuredClone,Intl,Date,Number,JSON,Map,Set,Error,AbortController,
   crypto:{randomUUID},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   fetch:async(path,opt)=>{
    const body=opt.body?JSON.parse(opt.body):undefined;if(body)posts.push({path,body});
@@ -230,4 +230,25 @@ test('daily dynamic shortcuts preserve unsaved inputs and previews for the same 
   }
   assert.equal(databaseFacts(f.server.store.db),before);
  }finally{f.close();}
+});
+
+test('review links target the exact visible order once without scheduling or editing anything',async t=>{
+ const f=await studioDayFixture();t.after(()=>f.close());
+ const before=databaseFacts(f.server.store.db);
+ for(const [key,label] of [['sample','核对样品'],['readyTwo','查看排程提案']]){
+  const id=f.extras[key];
+  const p=await page(f,{pathname:'/manage/orders',hash:'#shooting-order='+encodeURIComponent(id)});
+  assert.equal(p.ids.get('workbench-orders').hidden,false);
+  assert.equal(p.ids.get('order-worktitle').textContent,key);
+  assert.ok(p.ids.get('order-workhint').textContent.includes(id));
+  const next=button(p.ids.get('order-next-action'),label);
+  assert.ok(next);await p.fire(next);
+  if(key==='sample')assert.match(p.ids.get('order-edit-state').textContent,/sample/);
+  else assert.match(p.ids.get('proposal-context').textContent,/readyTwo/);
+  assert.equal(p.posts.length,0);
+ }
+ const missing=await page(f,{pathname:'/manage/orders',hash:'#shooting-order=missing'});
+ assert.equal(missing.ids.get('order-next-action').children.length,0);
+ assert.equal(missing.posts.length,0);
+ assert.equal(databaseFacts(f.server.store.db),before);
 });
