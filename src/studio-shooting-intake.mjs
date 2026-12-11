@@ -8,6 +8,12 @@ const exact = (v, keys) => v && Object.getPrototypeOf(v) === Object.prototype
   && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v,k));
 const field = (s, max) => typeof s === 'string' && s.trim().length > 0
   && s.length <= max && !control.test(s) && s.isWellFormed();
+const noteText = value => {
+  if(typeof value!=='string'||value.length>600||!value.isWellFormed())fail(400,'STUDIO_SHOOTING_INVALID');
+  const normalized=value.replace(/\r\n?/gu,'\n');
+  if(control.test(normalized.replaceAll('\n','')))fail(400,'STUDIO_SHOOTING_INVALID');
+  return normalized.trim();
+};
 const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(s)
   && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10) === s;
 const fail = (status, code) => { throw Object.assign(new Error(code), {status,code}); };
@@ -15,7 +21,6 @@ const fail = (status, code) => { throw Object.assign(new Error(code), {status,co
 function validate(b) {
   if (!exact(b, ['id','sku','variants','desiredDate','note','attachmentIds']) || typeof b.id !== 'string' || !uuid.test(b.id)
       || !field(b.sku, 100) || !date(b.desiredDate)
-      || !(b.note === '' || field(b.note, 600))
       || !Array.isArray(b.variants) || b.variants.length < 1 || b.variants.length > 12
       || !Array.isArray(b.attachmentIds) || b.attachmentIds.length > 12
       || new Set(b.attachmentIds).size !== b.attachmentIds.length
@@ -33,7 +38,7 @@ function validate(b) {
     colors.add(key);
     return {color, shots: [...item.shots].sort(), sample: item.sample, sampleEta: item.sampleEta};
   });
-  return {sku:b.sku.trim(), variants, desiredDate:b.desiredDate, note:b.note.trim(), attachmentIds:[...b.attachmentIds]};
+  return {sku:b.sku.trim(), variants, desiredDate:b.desiredDate, note:noteText(b.note), attachmentIds:[...b.attachmentIds]};
 }
 
 export function createStudioShootingIntake({db, clock = Date.now, writeAdmission = () => false,

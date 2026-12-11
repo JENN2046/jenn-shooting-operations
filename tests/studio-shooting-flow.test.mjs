@@ -43,9 +43,11 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   const before=(await f.state()).revisions;
   const variant=(color)=>({color,shots:['细节图'],sample:'ready',sampleEta:null});
   const recorded=await post(api+'/shooting-intake',{id,sku:'SYN-COFFER',variants:[variant('白色'),variant('黑色')],
-    desiredDate:'2026-10-13',note:'白色先交',attachmentIds:[attachmentId]},{cookie:chen});
+    desiredDate:'2026-10-13',note:'白色先交\r\n黑色后补',attachmentIds:[attachmentId]},{cookie:chen});
   assert.equal(recorded.status,202);
-  assert.equal((await recorded.json()).state,'received');
+  const acceptedIntake=await recorded.json();
+  assert.equal(acceptedIntake.state,'received');
+  assert.equal(acceptedIntake.request.note,'白色先交\n黑色后补');
   assert.equal(nativeCalls.length,0);
   assert.deepEqual((await f.state()).revisions,before);
   const ownerBase='/api/v3/business/shooting-intake/'+id;
@@ -55,7 +57,7 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.equal(downloaded.status,200);
   assert.match(downloaded.headers.get('content-disposition'),/^attachment;/);
   assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),pdf);
-  const approval={confirmed:true,expectedScheduleRevision:before.scheduleRevision,expectedProjectionRevision:before.projectionRevision,submission:submission(1)};
+  const approval={confirmed:true,expectedScheduleRevision:before.scheduleRevision,expectedProjectionRevision:before.projectionRevision,submission:{...submission(1),note:acceptedIntake.request.note}};
   assert.equal((await post(ownerBase+'/approve',approval,{cookie:chen})).status,401);
   const approved=await (await post(ownerBase+'/approve',approval,{authorization:token})).json();
   assert.equal(approved.state,'approved',JSON.stringify(approved));

@@ -1,13 +1,12 @@
 import {constants,openSync,fstatSync,readFileSync,closeSync} from 'node:fs';
 import {join} from 'node:path';
+import {ensureStudioShootingRetentionSchema} from './sqlite-schema-v2.mjs';
 // Preserve the existing JSO signature checks, quota, disk layout and write admission.
 export function studioShootingUploadPort(store) {
   if (!store?.uploadRoot || !store.db || typeof store.saveUpload !== 'function')
     throw Error('STUDIO_SHOOTING_UPLOAD_STORE_REQUIRED');
   const db=store.db;
-  db.exec(`CREATE TABLE IF NOT EXISTS studio_shooting_retained_upload (
-    upload_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL
-  ) STRICT`);
+  ensureStudioShootingRetentionSchema(db);
   const owns=db.prepare(`SELECT 1 FROM uploads
     WHERE id=? AND operation_id=? AND claimed_task_id IS NULL AND stored_name IS NOT NULL`);
   const asset=db.prepare('SELECT original_name,stored_name,size FROM uploads WHERE id=? AND operation_id=?');
