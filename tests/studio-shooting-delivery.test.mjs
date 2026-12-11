@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {createStudioShootingDelivery} from '../src/studio-shooting-delivery.mjs';
+import {createStudioShootingDingTalkSender} from '../src/studio-shooting-dingtalk.mjs';
 
 test('confirmed shared-drive delivery is per color and version, only to the original currently mapped recipient',async t=>{
   const db=new DatabaseSync(':memory:');t.after(()=>db.close());
@@ -76,4 +77,64 @@ test('an unmapped older recipient leaves its delivery pending without blocking v
   assert.equal((await d.sendNext(send)).state,'accepted');
   assert.equal((await d.sendNext(send)).state,'empty');
   assert.deepEqual(sent,['verified-later','verified-older']);
+});
+
+test('only pre-dispatch failures are definite non-sends; ambiguous batchSend outcomes never qualify',async()=>{
+  const packet={recipient:'staff',text:'SYNTHETIC'};
+  const sender=fetcher=>createStudioShootingDingTalkSender({clientId:'test',clientSecret:'test',robotCode:'fixture',fetcher});
+  let calls=0;
+  const invalid=sender(async()=>{calls++;throw Error('unexpected');});
+  assert.equal((await invalid({...packet,recipient:''})).state,'not_sent');
+  assert.equal((await invalid({...packet,text:''})).state,'not_sent');
+  assert.equal(calls,0);
+  for(const response of [()=>{throw Error('timeout');},()=>new Response('',{status:403}),()=>new Response('{'),()=>Response.json({})]){
+    const visited=[];
+    const failed=sender(async url=>{visited.push(url);return response();});
+    assert.equal((await failed(packet)).state,'not_sent');
+    assert.equal(visited.length,1);
+    assert.match(visited[0],/accessToken$/);
+    const ambiguous=sender(async url=>url.endsWith('/accessToken')?Response.json({accessToken:'token'}):response());
+    assert.equal((await ambiguous(packet)).state,'unknown');
+  }
+});
+
+test('closed orders do not block another delivery; cancellation during token acquisition prevents the DM',async t=>{
+  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+  db.exec(`PRAGMA foreign_keys=ON;
+    CREATE TABLE studio_collaborator (subject TEXT PRIMARY KEY,revoked INTEGER NOT NULL DEFAULT 0) STRICT;
+    INSERT INTO studio_collaborator(subject) VALUES('chen');
+    CREATE TABLE studio_shooting_intake(id TEXT PRIMARY KEY,subject TEXT,payload TEXT) STRICT;`);
+  const closed=new Set();
+  let time=0;
+  const d=createStudioShootingDelivery({db,clock:()=>++time,writeAdmission:()=>true,
+    authorizeOwner:owner=>assert.equal(owner.subjectId,'Jenn'),
+    reviewStatus:id=>({state:closed.has(id)?'order_closed':'shooting_completed'}),
+    shareRoots:['smb://fixture.example/studio'],recipientFor:()=> 'staff'});
+  for(const id of ['cancelled','duringToken','active']){
+    db.prepare('INSERT INTO studio_shooting_intake VALUES(?,?,?)').run(id,'chen',JSON.stringify({sku:id,variants:[{color:'白色'}]}));
+    d.confirm({owner:{subjectId:'Jenn'},id,color:'白色',version:1,confirmed:true,path:'smb://fixture.example/studio/'+id});
+  }
+  closed.add('cancelled');
+  const sent=[];
+  const send=createStudioShootingDingTalkSender({clientId:'test',clientSecret:'test',robotCode:'fixture',fetcher:async (url,opts)=>{
+    if(url.endsWith('/accessToken')){
+      closed.add('duringToken');
+      return Response.json({accessToken:'test'});
+    }
+    sent.push(JSON.parse(JSON.parse(opts.body).msgParam).content);
+    return Response.json({processQueryKey:'ok'});
+  }});
+  assert.equal((await d.sendNext(send)).state,'not_sent');
+  assert.equal((await d.sendNext(send)).state,'accepted');
+  assert.equal((await d.sendNext(send)).state,'empty');
+  assert.equal(sent.length,1);
+  assert.match(sent[0],/^active /);
+  assert.throws(()=>d.ownerItems({owner:{subjectId:'chen'}},[]));
+  const retainedItems=d.ownerItems({owner:{subjectId:'Jenn'}},[...closed].map(id=>({id,state:'order_closed'})));
+  for(const {id,deliveries:[retained]} of retainedItems){
+    assert.equal(retained.notification,'withheld');
+    assert.equal(retained.retryId,undefined);
+    assert.ok(retained.path.endsWith('/'+id));
+    assert.deepEqual(d.view('chen',id).items,[]);
+  }
 });

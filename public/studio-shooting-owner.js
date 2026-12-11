@@ -4,6 +4,7 @@ let busy=false, cursors=[null], nextCursor=null, refreshId=0;
 const previous=document.querySelector('#review-previous'), nextPage=document.querySelector('#review-next');
 const states={received:'待审核',approved:'已登记，待排期',scheduled:'已排期',shooting_completed:'拍摄已完成',order_closed:'工单已关闭',
   review_required:'审核待处理',review_unknown:'审核结果待核对'};
+const notices={pending:'待发通知',accepted:'钉钉已受理通知',not_sent:'通知未发出',unknown:'通知结果待核对，勿重发',withheld:'已暂停通知'};
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
 const query=async (path,body)=>{
   const r=await browserSession.request(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
@@ -42,8 +43,28 @@ async function refresh(show=true){
     if(item.orderId)fact('正式工单',item.orderId);
     overview.append(facts,node('h3','拍摄内容'));
     const shots=document.createElement('ul');shots.className='review-shots';
-    for(const v of variants){shots.append(node('li',v.color+' · '+v.shots.join('、')+' · 样品'+({ready:'已到',pending:'未到',unknown:'待确认'}[v.sample])+(v.sampleEta?'（预计 '+v.sampleEta+'）':'')));}
+    for(const v of variants){shots.append(node('li',v.color+' · '+v.shots.join('、')+' · 提报样品'+({ready:'已到',pending:'未到',unknown:'待确认'}[v.sample])+(v.sampleEta?'（预计 '+v.sampleEta+'）':'')));}
     overview.append(shots);
+    const latest=new Map(item.deliveries?.map(d=>[d.color,d]));
+    if(latest.size){
+      overview.append(node('h3','各色最新交付'));
+      for(const {color} of variants){
+        const d=latest.get(color);
+        if(!d){overview.append(node('p',color+' · 未登记'));continue;}
+        overview.append(node('p',color+' · 第 '+d.version+' 版 · '+(notices[d.notification]||'通知待核对')),node('p',d.path));
+        if(d.notification==='not_sent'&&d.retryId){
+          const retry=document.createElement('form'),button=node('button','重新排队通知：'+color+' 第 '+d.version+' 版');
+          button.type='submit';button.className='secondary';retry.append(button);
+          retry.addEventListener('submit',e=>{
+            e.preventDefault();void interact(retry,async()=>{
+              await query(base+'/'+item.id+'/delivery',{color,version:d.version,path:d.path,retryId:d.retryId,confirmed:true});
+              return '本版通知已重新排队，请刷新查看结果。';
+            });
+          });
+          overview.append(retry);
+        }
+      }
+    }
     if(note)overview.append(node('p','备注：'+note));
     card.append(overview);
     if(attachmentIds.length){
@@ -69,16 +90,28 @@ async function refresh(show=true){
             submission:{schemaVersion:3,productionType:'平面',name:data.get('name'),
               kind:['场景','模特'].includes(subtype)?subtype:'静物',shootingSubtype:subtype,
               aspectRatio:'待定',deliverables:{type:'flat',count:Number(data.get('count'))},
-              note,coreBriefSummary:data.get('brief'),sampleStatus:variants.every(v=>v.sample==='ready')?'arrivedVerified':'inTransit',
+              note,coreBriefSummary:data.get('brief'),sampleStatus:data.get('sampleStatus'),
               lightingPreset:data.get('lighting'),reflectivity:'unknown',priority:'p1'}});
           return result.state==='approved'?'正式工单已登记，尚未占档。':'审核状态：'+(states[result.state]||result.state);
         });
       });
       action.append(node('h3','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'登记成功后，再去排程确认具体时段。'),form);
     }
-    if(['scheduled','shooting_completed'].includes(item.state)){
+    if(item.deliveries&&['scheduled','shooting_completed'].includes(item.state)){
       const form=makeForm('delivery');
-      for(const v of variants)form.elements.color.append(node('option',v.color));
+      for(const v of variants){
+        const option=node('option',v.color);option.value=v.color;
+        option.disabled=latest.get(v.color)?.version>=999;
+        form.elements.color.append(option);
+      }
+      const selectVersion=()=>{
+        const color=form.elements.color.value;
+        form.elements.version.value=color?String((latest.get(color)?.version??0)+1):'';
+        form.elements.path.value='';form.elements.consent.checked=false;
+        form.querySelector('button[type=submit]').disabled=!color;
+      };
+      form.elements.color.addEventListener('change',selectVersion);
+      selectVersion();
       form.addEventListener('submit',e=>{
         e.preventDefault();void interact(form,async data=>{
           await query(base+'/'+item.id+'/delivery',{color:data.get('color'),version:Number(data.get('version')),
@@ -86,7 +119,7 @@ async function refresh(show=true){
           return '可领取路径已登记，通知状态请看申请记录。';
         });
       });
-      action.append(node('h3','成片交付'),node('p','仅在成片可以领取时登记共享盘路径。'),form);
+      action.append(node('h3','成片交付'),node('p','仅在有新成片可领取时登记路径。请勿通过新增版本重发通知。'),form);
     }
     if(action.childElementCount)card.append(action);
     next.append(card);

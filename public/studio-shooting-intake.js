@@ -58,7 +58,7 @@ function showReceipt(receipt) {
   const time=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   for(const session of receipt.sessions??[])line('北京时间 '+time.format(new Date(session.startsAt))+' 至 '+time.format(new Date(session.endsAt)));
   for(const item of receipt.delivery?.items??[])line(item.color+'（第 '+item.version+' 版）：'+item.path+
-    ({pending:'，待通知',unknown:'，通知结果待核对',accepted:'，钉钉已接收通知'}[item.notification]||''));
+    ({pending:'，待通知',not_sent:'，通知未发出',superseded:'，已被新版替代',unknown:'，通知结果待核对',accepted:'，钉钉已接收通知'}[item.notification]||''));
   form.hidden=true; check.hidden=true; next.hidden=false;
   sessionStorage.removeItem(key);
 }

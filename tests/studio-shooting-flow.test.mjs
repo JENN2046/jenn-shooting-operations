@@ -52,6 +52,13 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.equal(nativeCalls.length,0);
   assert.deepEqual((await f.state()).revisions,before);
   const ownerBase='/api/v3/business/shooting-intake/'+id;
+  const review=origin+'/api/v3/business/shooting-intake-review';
+  assert.equal((await fetch(review,{headers:{cookie:chen}})).status,401);
+  const page=await (await fetch(review,{headers:{authorization:token}})).text();
+  const sample=page.match(/<select name="sampleStatus" required>([\s\S]*?)<\/select>/u)?.[1];
+  assert.ok(sample);
+  assert.doesNotMatch(sample,/selected/u);
+  assert.deepEqual([...sample.matchAll(/<option value="([^"]*)"/gu)].map(m=>m[1]),['','unavailable','inTransit','arrivedVerified']);
   const ref=origin+ownerBase+'/attachments/'+attachmentId;
   assert.equal((await fetch(ref,{headers:{cookie:chen}})).status,401);
   const downloaded=await fetch(ref,{headers:{authorization:token}});
@@ -120,9 +127,37 @@ test('one synthetic JSO application goes from private form and attached PDF to h
     }
   });
   assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
+  const queue=origin+'/api/v3/business/shooting-intake';
+  const list=async (url,headers={authorization:token})=>fetch(url,{headers});
+  const ownerItems=async()=>(await (await list(queue)).json()).items.find(item=>item.id===id).deliveries;
+  const deliver=(body,headers={authorization:token})=>post(ownerBase+'/delivery',body,headers);
   for(const [color,version,slug,state] of [['白色',1,'white','partially_ready'],['黑色',1,'black','delivered'],['白色',2,'white-v2','delivered']]){
-    const result=await post(ownerBase+'/delivery',{color,version,path:'smb://fixture.example/studio/'+slug,confirmed:true},{authorization:token});
+    const command={color,version,path:'smb://fixture.example/studio/'+slug,confirmed:true};
+    const result=await deliver(command);
     assert.equal(result.status,200,JSON.stringify(await result.clone().json()));
+    if(slug==='white'){
+      assert.equal((await ownerItems())[0].notification,'pending');
+      const failed=createStudioShootingDingTalkSender({clientId:'test',clientSecret:'test',robotCode:'fixture',
+        fetcher:async()=>{throw Error('token unavailable');}});
+      let prior;
+      for(let i=0;i<2;i++){
+        assert.equal((await runtime.sendShootingDelivery(failed)).state,'not_sent');
+        assert.equal((await deliver(command)).status,200);
+        assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
+        const [failedItem]=await ownerItems();
+        assert.equal(failedItem.notification,'not_sent');
+        assert.ok(failedItem.retryId);
+        const recipient=(await (await get(chen)).json()).delivery.items[0];
+        assert.equal(recipient.notification,'not_sent');
+        assert.equal(recipient.retryId,undefined);
+        if(prior)assert.equal((await deliver(prior)).status,409);
+        prior={...command,retryId:failedItem.retryId};
+        assert.equal((await deliver(prior,{cookie:chen})).status,401);
+        assert.equal((await deliver(prior)).status,200);
+        assert.equal((await deliver(prior)).status,409);
+        assert.equal((await ownerItems())[0].notification,'pending');
+      }
+    }
     assert.equal((await runtime.sendShootingDelivery(send)).state,'accepted');
     assert.equal((await (await get(chen)).json()).delivery.state,state);
   }
@@ -136,13 +171,22 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.equal((await status('l')).status,404);
   assert.equal((await status('q')).status,404);
   assert.deepEqual(await (await status('s')).json(),{ok:true,id,state:'order_closed',shootingCompleted:true,orderId:approved.orderId,delivery:'delivered'});
+  assert.deepEqual((await ownerItems()).map(d=>[d.color,d.version,d.notification]),[['白色',2,'accepted'],['黑色',1,'accepted']]);
+  const third={color:'白色',version:3,path:'smb://fixture.example/studio/white-v3',confirmed:true};
+  assert.equal((await deliver(third)).status,200);
+  assert.equal((await runtime.sendShootingDelivery(async()=>{throw Error('DM timed out');})).state,'unknown');
+  const [uncertain]=await ownerItems();
+  assert.equal(uncertain.notification,'unknown');
+  assert.equal(uncertain.retryId,undefined);
+  assert.equal((await deliver({...third,retryId:randomUUID()})).status,409);
+  assert.equal((await deliver(third)).status,200);
+  assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
+  assert.equal(pending.length,3);
   for(let i=0;i<31;i++){
     const added=await post(api+'/shooting-intake',{id:randomUUID(),sku:'PAGE-'+i,variants:[variant('白色')],
       desiredDate:'2026-10-13',note:'',attachmentIds:[]},{cookie:chen});
     assert.equal(added.status,202);
   }
-  const queue=origin+'/api/v3/business/shooting-intake';
-  const list=async (url,headers={authorization:token})=>fetch(url,{headers});
   const page1=await (await list(queue)).json();
   assert.equal(page1.items.length,30);
   assert.ok(page1.nextCursor);

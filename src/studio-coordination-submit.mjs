@@ -220,12 +220,15 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
         const owner=await authenticateOwner?.(req);
         if(!owner)throw fail(401,'STUDIO_OWNER_REQUIRED');
         const auth={owner,stillAuthorized:isCurrentOwner};
-        if (list) send(res,200,{ok:true,...shootingReview.list({...auth,cursor:url.searchParams.get('cursor')})});
-        else if(match[2]==='approve') send(res,200,{ok:true,...await shootingReview.approve({...auth,id:match[1],input:await json(req,16*1024),createOrder})});
+        if (list) {
+          const page=shootingReview.list({...auth,cursor:url.searchParams.get('cursor')});
+          if(shootingDelivery)page.items=shootingDelivery.ownerItems(auth,page.items);
+          send(res,200,{ok:true,...page});
+        }else if(match[2]==='approve') send(res,200,{ok:true,...await shootingReview.approve({...auth,id:match[1],input:await json(req,16*1024),createOrder})});
         else {
           if(!shootingDelivery)throw fail(404,'NOT_FOUND');
-          const {color,version,path,confirmed}=await json(req);
-          send(res,200,{ok:true,delivery:shootingDelivery.confirm({...auth,id:match[1],color,version,path,confirmed})});
+          const {color,version,path,confirmed,retryId}=await json(req);
+          send(res,200,{ok:true,delivery:shootingDelivery.confirm({...auth,id:match[1],color,version,path,confirmed,retryId})});
         }
       } catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_REVIEW_UNAVAILABLE'});}
       return true;
