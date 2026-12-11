@@ -33,6 +33,8 @@ export function createStudioShootingReview({db,orders,writeAdmission,ownerSubjec
     const proof=receipt&&JSON.parse(receipt.response_json);
     if(!receipt||proof?.ok!==true||proof?.requestId!==receipt.id||proof?.actor!==prior.owner)
       return {state:prior.state==='rejected'?'review_required':'review_unknown'};
+    // The production run can be fulfilled before any files are delivered.
+    if(receipt.request_lifecycle==='fulfilled')return {state:'shooting_completed',orderId:receipt.id};
     if(receipt.request_lifecycle!=='open')return {state:'order_closed',orderId:receipt.id};
     const sessions=orders.prepare(`SELECT s.planned_start AS startsAt,s.planned_end AS endsAt FROM schedule_items s
       JOIN schedule_item_tasks t ON t.schedule_item_id=s.id WHERE t.task_id=? AND s.schedule_status<>'cancelled'

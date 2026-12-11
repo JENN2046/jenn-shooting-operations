@@ -11,15 +11,17 @@ test('confirmed shared-drive delivery is per color and version, only to the orig
     CREATE TABLE studio_shooting_intake(id TEXT PRIMARY KEY,subject TEXT,payload TEXT) STRICT;`);
   db.prepare('INSERT INTO studio_shooting_intake VALUES(?,?,?)')
     .run('REQ-1','chen',JSON.stringify({sku:'A123',variants:[{color:'白色'},{color:'黑色'}]}));
-  let approved=false;
+  let reviewState='received';
   const d=createStudioShootingDelivery({db,clock:()=>0,writeAdmission:()=>true,
     authorizeOwner(owner){if(owner.subjectId!=='Jenn')throw Error('forbidden');},
-    reviewStatus:()=>({state:approved?'approved':'received'}),shareRoots:[String.raw`\\company\studio`],
+    reviewStatus:()=>({state:reviewState}),shareRoots:[String.raw`\\company\studio`],
     recipientFor:subject=>subject==='chen'?'staff-chen':null});
   const input={owner:{subjectId:'Jenn'},id:'REQ-1',color:'白色',version:1,
     path:String.raw`\\company\studio\A123\white`,confirmed:true};
   assert.throws(()=>d.confirm(input),{code:'STUDIO_DELIVERY_ORDER_REQUIRED'});
-  approved=true;
+  reviewState='order_closed';
+  assert.throws(()=>d.confirm(input),{code:'STUDIO_DELIVERY_ORDER_REQUIRED'});
+  reviewState='approved';
   assert.throws(()=>d.confirm({...input,path:'https://example.invalid/white'}),{code:'STUDIO_DELIVERY_INVALID'});
   assert.throws(()=>d.confirm({...input,path:String.raw`\\company\studio\..\private`}),{code:'STUDIO_DELIVERY_INVALID'});
   assert.throws(()=>d.confirm({...input,owner:{subjectId:'chen'}}),/forbidden/);

@@ -43,7 +43,7 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
   function confirm({owner,stillAuthorized,id,color,version,path,confirmed}) {
     authorizeOwner(owner,stillAuthorized,true);
     const application=active(id), status=reviewStatus(id);
-    if(!application||application.revoked||!['approved','scheduled'].includes(status.state))fail(409,'STUDIO_DELIVERY_ORDER_REQUIRED');
+    if(!application||application.revoked||!['approved','scheduled','shooting_completed'].includes(status.state))fail(409,'STUDIO_DELIVERY_ORDER_REQUIRED');
     if(confirmed!==true||!Number.isSafeInteger(version)||version<1||version>999||!allowedPath(path)
       ||!JSON.parse(application.payload).variants.some(row=>row.color===color))fail(400,'STUDIO_DELIVERY_INVALID');
     db.exec('BEGIN IMMEDIATE');

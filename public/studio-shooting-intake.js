@@ -51,7 +51,7 @@ function addVariant() {
 function message(text) { status.textContent=text; }
 function showReceipt(receipt) {
   const phases={received:'申请已收到，尚未占档',approved:'工作室已审核，尚未确认排期',scheduled:'已正式排期',
-    order_closed:'工单已关闭',review_required:'审核待处理',review_unknown:'审核结果待核对'};
+    shooting_completed:'拍摄已完成，成片尚未全部交付',order_closed:'工单已关闭',review_required:'审核待处理',review_unknown:'审核结果待核对'};
   message((receipt.delivery?.state==='delivered'?'成片已交付':phases[receipt.state]||'申请进度待核对')+'。编号：'+receipt.id);
   details.replaceChildren();
   const line=text=>{const item=document.createElement('li');item.textContent=text;details.append(item);};

@@ -168,7 +168,10 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
         const business=shootingReview.status(receipt.id);
         const delivery=shootingDelivery ? shootingDelivery.view(subject,receipt.id) : null;
         // Only the minimum progress projection is sent to Core; file paths remain in JSO.
-        send(res,200,{ok:true,id:receipt.id,state:business.state,
+        // Older Core builds only know the legacy closed lifecycle value.
+        const shootingCompleted=business.state==='shooting_completed';
+        send(res,200,{ok:true,id:receipt.id,state:shootingCompleted?'order_closed':business.state,
+          ...(shootingCompleted&&{shootingCompleted:true}),
           ...(business.orderId&&{orderId:business.orderId}),
           ...(delivery?.state&&{delivery:delivery.state})});
       }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_UNAVAILABLE'});}

@@ -76,6 +76,16 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   const get=async cookie=>fetch(origin+api+'/shooting-intake?id='+id,{headers:{cookie}});
   assert.equal((await (await get(chen)).json()).state,'scheduled');
   assert.equal((await get(lin)).status,404);
+  const session=(await f.state()).sessions.find(row=>row.requestIds.includes(approved.orderId));
+  assert.ok(session);
+  f.setTime(session.plannedStart);
+  await f.ok('/api/v3/business/run-events',{eventId:'COFFER-RUN-START',runId:'COFFER-RUN',scheduleItemId:session.id,eventType:'start',expectedRunRevision:0});
+  f.setTime(session.plannedEnd);
+  await f.ok('/api/v3/business/run-events',{eventId:'COFFER-RUN-COMPLETE',runId:'COFFER-RUN',scheduleItemId:session.id,eventType:'complete',expectedRunRevision:1});
+  assert.equal(f.server.store.db.prepare('SELECT request_lifecycle FROM requests_v2 WHERE id=?').get(approved.orderId).request_lifecycle,'fulfilled');
+  const shot=await (await get(chen)).json();
+  assert.equal(shot.state,'shooting_completed');
+  assert.equal(shot.delivery,undefined);
   const pending=[];
   const send=createStudioShootingDingTalkSender({
     clientId:'synthetic-key',clientSecret:'synthetic-secret',robotCode:'synthetic-coffer',
@@ -95,13 +105,14 @@ test('one synthetic JSO application goes from private form and attached PDF to h
     }
   });
   assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
-  for(const [color,slug,state] of [['白色','white','partially_ready'],['黑色','black','delivered']]){
-    const result=await post(ownerBase+'/delivery',{color,version:1,path:'smb://fixture.example/studio/'+slug,confirmed:true},{authorization:token});
+  for(const [color,version,slug,state] of [['白色',1,'white','partially_ready'],['黑色',1,'black','delivered'],['白色',2,'white-v2','delivered']]){
+    const result=await post(ownerBase+'/delivery',{color,version,path:'smb://fixture.example/studio/'+slug,confirmed:true},{authorization:token});
     assert.equal(result.status,200,JSON.stringify(await result.clone().json()));
     assert.equal((await runtime.sendShootingDelivery(send)).state,'accepted');
     assert.equal((await (await get(chen)).json()).delivery.state,state);
   }
-  assert.deepEqual(pending.map(m=>m.recipient),['staff-chen','staff-chen']);
+  assert.deepEqual(pending.map(m=>m.recipient),['staff-chen','staff-chen','staff-chen']);
+  assert.match(pending[2].text,/white-v2/);
   assert.match(pending[0].text,/white/);
   assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
   const status=staff=>fetch(origin+'/internal/studio-shooting/status',{method:'POST',
@@ -109,7 +120,7 @@ test('one synthetic JSO application goes from private form and attached PDF to h
     body:JSON.stringify({id})});
   assert.equal((await status('l')).status,404);
   assert.equal((await status('q')).status,404);
-  assert.deepEqual(await (await status('s')).json(),{ok:true,id,state:'scheduled',orderId:approved.orderId,delivery:'delivered'});
+  assert.deepEqual(await (await status('s')).json(),{ok:true,id,state:'order_closed',shootingCompleted:true,orderId:approved.orderId,delivery:'delivered'});
   for(let i=0;i<31;i++){
     const added=await post(api+'/shooting-intake',{id:randomUUID(),sku:'PAGE-'+i,variants:[variant('白色')],
       desiredDate:'2026-10-13',note:'',attachmentIds:[]},{cookie:chen});
@@ -124,7 +135,7 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.equal((await list(page2url,{cookie:chen})).status,401);
   assert.equal((await list(queue+'?cursor=bad')).status,400);
   const page2=await (await list(page2url)).json();
-  assert.equal(page2.items.find(item=>item.id===id)?.state,'scheduled');
+  assert.equal(page2.items.find(item=>item.id===id)?.state,'shooting_completed');
   assert.equal(page2.nextCursor,null);
   assert.equal(new Set([...page1.items,...page2.items].map(item=>item.id)).size,32);
 });

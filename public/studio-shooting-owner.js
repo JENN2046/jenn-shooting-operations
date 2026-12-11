@@ -2,7 +2,7 @@ import {browserSession} from '/browser-session.js';
 const base='/api/v3/business/shooting-intake', area=document.querySelector('#items'), status=document.querySelector('#review-status');
 let busy=false, cursors=[null], nextCursor=null, refreshId=0;
 const previous=document.querySelector('#review-previous'), nextPage=document.querySelector('#review-next');
-const states={received:'待审核',approved:'已登记，待排期',scheduled:'已排期',order_closed:'工单已关闭',
+const states={received:'待审核',approved:'已登记，待排期',scheduled:'已排期',shooting_completed:'拍摄已完成',order_closed:'工单已关闭',
   review_required:'审核待处理',review_unknown:'审核结果待核对'};
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
 const query=async (path,body)=>{
@@ -76,7 +76,7 @@ async function refresh(show=true){
       });
       action.append(node('h3','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'登记成功后，再去排程确认具体时段。'),form);
     }
-    if(item.state==='scheduled'){
+    if(['scheduled','shooting_completed'].includes(item.state)){
       const form=makeForm('delivery');
       for(const v of variants)form.elements.color.append(node('option',v.color));
       form.addEventListener('submit',e=>{
