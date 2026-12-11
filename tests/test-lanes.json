@@ -950,6 +950,34 @@
       "invariant": "Whole file retained in current and compat for shared runtime and legacy obligations. acceptance creates canonical schedule, projections and one Outbox intent per item; partial acceptance is one-shot and stales competing drafts in the same transaction"
     },
     {
+      "file": "studio-shooting-delivery.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "Verified recipients receive only confirmed per-color shared-drive deliveries; unresolved recipient and transport state do not block later authorized deliveries or justify blind retries."
+    },
+    {
+      "file": "studio-shooting-flow.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "One synthetic order covers verified intake, reference attachment, owner approval and explicit scheduling, then partial and complete delivery."
+    },
+    {
+      "file": "studio-shooting-intake.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "Opt-in verified intake preserves receipts, attachment ownership and quotas, and owner-only approval without reserving a time slot."
+    },
+    {
+      "file": "studio-shooting-startup.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "The current server starts the opt-in shooting flow in isolation without opening legacy coordination routes."
+    },
+    {
       "file": "test-lanes.test.mjs",
       "lanes": [
         "current",
