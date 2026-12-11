@@ -1,0 +1,47 @@
+/* Inherit the existing JSO owner theme, including its night-sky canvas. */
+.shooting-review #management-shell{max-width:1100px;width:100%;margin-inline:auto;padding-inline:26px;overflow:visible}
+.shooting-review #management-shell .manage-intro{display:block}
+.review-kicker{color:var(--jso-amber);font-size:13px;margin:0 0 9px}
+.shooting-review .manage-intro .muted{margin:8px 0 0}
+.shooting-review #management-shell #management-toolbar{position:relative;inset:auto;display:flex;margin-block:12px;justify-content:space-between}
+.review-tools{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
+.review-tools button{margin:0}
+#review-status{color:#c6cbd4;font-size:13px;min-height:20px;margin:8px 0 12px}
+.shooting-review #items{display:grid;gap:14px;container:shooting-review-list / inline-size}
+.shooting-review #management-shell .review-card{
+ display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:0;border:1px solid var(--jso-line);
+ background:var(--jso-glass);backdrop-filter:blur(12px);border-radius:12px;margin:0;padding:0;overflow:hidden}
+.review-card:not(:has(.review-action)){grid-template-columns:1fr!important}
+.review-overview,.review-action{padding:clamp(16px,2.2vw,25px);min-width:0}
+.review-action{border-left:1px solid var(--jso-line)}
+.review-card-title{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin:0 0 15px}
+.review-card h2{font-size:clamp(19px,2.3vw,29px);margin:0;color:var(--jso-frost);overflow-wrap:anywhere}
+.review-card h3{font-size:16px;margin:0 0 7px}
+.review-card p,.review-shots{color:#c6cbd4;font-size:13px;overflow-wrap:anywhere}
+.review-badge{font-size:12px;font-weight:600;color:var(--jso-amber);border:1px solid var(--jso-line);border-radius:5px;padding:3px 7px}
+.review-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 16px}
+.review-facts div{border-bottom:1px solid var(--jso-line);padding:0 0 8px;min-width:0}
+.review-facts dt{color:#c6cbd4;font-size:12px}
+.review-facts dd{margin:3px 0 0;overflow-wrap:anywhere}
+.review-downloads,.review-shots{margin:0 0 12px;padding-inline-start:18px}
+.review-downloads a{color:var(--jso-frost);text-decoration:underline;text-underline-offset:3px}
+.review-controls{display:grid;gap:9px 11px;grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 0 0}
+.review-controls label{min-width:0;display:grid;gap:4px;font-size:13px}
+.shooting-review .review-controls :is(input:not([type=checkbox]),select){width:100%;min-width:0;min-height:39px;margin:0;box-sizing:border-box}
+.review-controls label:has(input:is([name=name],[name=brief],[name=path])),.review-consent,.review-submit{grid-column:1/-1}
+.shooting-review #management-shell .review-controls .review-consent{display:flex;align-items:flex-start;gap:7px;color:#c6cbd4;margin-top:3px}
+.review-controls input[type=checkbox]{width:auto;min-height:0;margin:4px 0 0;flex:none}
+.review-submit{justify-self:start;min-height:44px}
+/* Follow the actual card space, including narrow embedded workbench panes. */
+@container shooting-review-list (max-width: 690px){
+ .shooting-review #management-shell .review-card{grid-template-columns:minmax(0,1fr)}
+ .review-action{border-left:0;border-top:1px solid var(--jso-line)}
+}
+@media(max-width:680px){
+ .shooting-review #management-shell{padding-inline:14px}
+ .shooting-review #management-shell .manage-intro .muted{display:block}
+ .shooting-review #management-shell #management-toolbar{display:flex;flex-wrap:wrap;gap:8px}
+ .shooting-review #management-shell #view-switch{min-width:0;flex-wrap:wrap}
+ .shooting-review #management-shell .review-card{grid-template-columns:1fr}
+ .review-action{border-left:0;border-top:1px solid var(--jso-line)}
+}

@@ -763,14 +763,18 @@ export class ScheduleStore {
 
   #cleanupOrphanUploadsUnchecked({ olderThanMs = this.orphanMaxAgeMs, operationId, dryRun = false, recoverStaged = true } = {}) {
     const now = isoNow(this.clock);
+    // Only accepted shooting applications reserve assets; ordinary abandoned uploads still age out.
+    const protectedIntake = this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='studio_shooting_retained_upload'").get()
+      ? 'AND NOT EXISTS (SELECT 1 FROM studio_shooting_retained_upload r WHERE r.upload_id=uploads.id)'
+      : '';
     const selectCandidates = () => operationId
       ? this.db.prepare(`
           SELECT id, stored_name FROM uploads
-          WHERE operation_id = ? AND claimed_task_id IS NULL
+          WHERE operation_id = ? AND claimed_task_id IS NULL ${protectedIntake}
         `).all(operationId)
       : this.db.prepare(`
           SELECT id, stored_name FROM uploads
-          WHERE claimed_task_id IS NULL AND created_at <= ?
+          WHERE claimed_task_id IS NULL AND created_at <= ? ${protectedIntake}
         `).all(new Date(this.clock().getTime() - Math.max(0, olderThanMs)).toISOString());
     if (dryRun) {
       const rows = selectCandidates();

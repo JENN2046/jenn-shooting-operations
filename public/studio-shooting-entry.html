@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JSO 拍摄申请验证</title>
+<link rel="stylesheet" href="/app.css?v=ui-20260922">
+<link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
+<link rel="stylesheet" href="./shooting-intake.css">
+<script type="module" src="./shooting-entry.js"></script></head>
+<body class="shooting-intake" data-public-board>
+<header class="topbar"><div class="brand"><strong>Jenn 拍摄排班</strong><span>拍摄工作台</span></div></header>
+<main class="shell"><section class="form-section">
+  <h1>JSO 拍摄申请</h1>
+  <p>首次使用请填写工作室提供的一次性验证码。已有验证的同事会直接打开申请表。</p>
+  <form id="enroll" hidden>
+    <label>一次性验证码 <input name="code" required type="password" maxlength="43" autocomplete="one-time-code"></label>
+    <button type="submit">验证并打开申请</button>
+  </form>
+  <p id="enroll-status" role="status">正在检查会话…</p>
+</section></main></body></html>

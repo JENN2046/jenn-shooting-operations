@@ -1,0 +1,113 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {randomUUID} from 'node:crypto';
+import {launch,submission} from './support/first-launch-v3-fixture.mjs';
+import {createTrustedPrincipal} from '../src/authorization-v2.mjs';
+import {createStudioCoordinationRuntime} from '../src/studio-coordination-submit.mjs';
+import {studioShootingUploadPort} from '../src/studio-shooting-upload-port.mjs';
+import {createStudioShootingDingTalkSender} from '../src/studio-shooting-dingtalk.mjs';
+
+test('one synthetic JSO application goes from private form and attached PDF to human approval and delivery', async t=>{
+  const f=await launch(); t.after(()=>f.close());
+  const owner=createTrustedPrincipal({subjectId:'Jenn',role:'administrator',resourceIds:[f.resourceId]}).principal;
+  const token='synthetic-owner', nativeCalls=[];
+  let runtime;
+  const server=createServer(async (req,res)=>{
+    if(!await runtime.handle(req,res,new URL(req.url,origin),{
+      authenticateOwner:()=>req.headers.authorization===token?owner:null,
+      isCurrentOwner:p=>p===owner,
+      createOrder: async ({command})=>{
+        nativeCalls.push(command);
+        return (await f.call('/api/v3/business/requests',command)).body;
+      }
+    }))res.writeHead(404).end();
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port, api='/api/v3/studio-coordination';
+  t.after(async()=>{await new Promise(resolve=>server.close(resolve));runtime?.close();});
+  runtime=createStudioCoordinationRuntime({origin,filename:':memory:',orderDb:f.server.store.db,allowLoopback:true,
+    authorityKey:'z'.repeat(43),core:{submit:()=>assert.fail('shooting intake must not dispatch Work'),receipt:()=>null},
+    shootingIntake:{writeAdmission:()=>true,uploadStore:studioShootingUploadPort(f.server.store),
+      enableReview:true,ownerSubjectId:'Jenn',channelStatusSubject:token=>token==='s'.repeat(43)?'chen':token==='l'.repeat(43)?'lin':null,
+      delivery:{shareRoots:['smb://fixture.example/studio'],recipientFor:s=>s==='chen'?'staff-chen':null}}});
+  const post=(path,payload,headers={})=>fetch(origin+path,{method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(payload)});
+  const signin=async subject=>(await post(api+'/redeem',{code:runtime.issueVerifiedInvite({subject,label:subject})})).headers.get('set-cookie').split(';')[0];
+  const chen=await signin('chen'), lin=await signin('lin');
+  assert.equal((await fetch(origin+api+'/shooting-application',{headers:{cookie:chen}})).status,200);
+  const id=randomUUID(), pdf=Buffer.from('%PDF-1.7\n%%EOF');
+  const upload=await fetch(origin+api+'/shooting-intake/uploads?kind=attachment&id='+id,{
+    method:'POST',headers:{origin,cookie:chen,'content-type':'application/pdf','x-file-name':'synthetic.pdf'},body:pdf});
+  assert.equal(upload.status,201);
+  const {upload:{id:attachmentId}}=await upload.json();
+  const before=(await f.state()).revisions;
+  const variant=(color)=>({color,shots:['细节图'],sample:'ready',sampleEta:null});
+  const recorded=await post(api+'/shooting-intake',{id,sku:'SYN-COFFER',variants:[variant('白色'),variant('黑色')],
+    desiredDate:'2026-10-13',note:'白色先交',attachmentIds:[attachmentId]},{cookie:chen});
+  assert.equal(recorded.status,202);
+  assert.equal((await recorded.json()).state,'received');
+  assert.equal(nativeCalls.length,0);
+  assert.deepEqual((await f.state()).revisions,before);
+  const ownerBase='/api/v3/business/shooting-intake/'+id;
+  const ref=origin+ownerBase+'/attachments/'+attachmentId;
+  assert.equal((await fetch(ref,{headers:{cookie:chen}})).status,401);
+  const downloaded=await fetch(ref,{headers:{authorization:token}});
+  assert.equal(downloaded.status,200);
+  assert.match(downloaded.headers.get('content-disposition'),/^attachment;/);
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),pdf);
+  const approval={confirmed:true,expectedScheduleRevision:before.scheduleRevision,expectedProjectionRevision:before.projectionRevision,submission:submission(1)};
+  assert.equal((await post(ownerBase+'/approve',approval,{cookie:chen})).status,401);
+  const approved=await (await post(ownerBase+'/approve',approval,{authorization:token})).json();
+  assert.equal(approved.state,'approved',JSON.stringify(approved));
+  assert.equal(f.server.store.db.prepare('SELECT claimed_task_id FROM uploads WHERE id=?').get(attachmentId).claimed_task_id,approved.orderId);
+  assert.equal((await f.state()).revisions.scheduleRevision,before.scheduleRevision);
+  assert.equal((await post(ownerBase+'/approve',approval,{authorization:token})).status,200);
+  assert.equal(nativeCalls.length,1);
+  const r=(await f.state()).revisions;
+  await f.ok('/api/v3/business/requests/'+approved.orderId+'/duration',{
+    operationId:'SYN-COFFER-DURATION',requestId:approved.orderId,expectedScheduleRevision:r.scheduleRevision,
+    expectedProjectionRevision:r.projectionRevision,durationMinutes:30});
+  const proposed=await f.ok('/api/v3/business/proposals',{operationId:'SYN-COFFER-PLANNING',
+    planningWindowStart:'2026-10-12T00:00:00.000Z',planningWindowEnd:'2026-10-12T16:00:00.000Z',resourceScope:[f.resourceId]});
+  const proposal=proposed.proposal, options=JSON.parse(proposal.proposedItemsJson);
+  assert.equal(options.length,1);
+  await f.ok('/api/v3/proposals/'+proposal.proposalId+'/decisions',{decisionId:'SYN-COFFER-CONFIRM',proposalId:proposal.proposalId,
+    decisionType:'accept',selectedProposalItemIds:options.map(i=>i.proposalItemId),decisionNote:null,reasonCode:null});
+  const get=async cookie=>fetch(origin+api+'/shooting-intake?id='+id,{headers:{cookie}});
+  assert.equal((await (await get(chen)).json()).state,'scheduled');
+  assert.equal((await get(lin)).status,404);
+  const pending=[];
+  const send=createStudioShootingDingTalkSender({
+    clientId:'synthetic-key',clientSecret:'synthetic-secret',robotCode:'synthetic-coffer',
+    fetcher:async (url,options)=>{
+      const body=JSON.parse(options.body);
+      assert.equal(options.redirect,'error');
+      if(url.endsWith('/oauth2/accessToken')){
+        assert.equal(body.appKey,'synthetic-key');
+        return Response.json({accessToken:'synthetic-lease'});
+      }
+      assert.equal(url,'https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend');
+      assert.equal(options.headers['x-acs-dingtalk-access-token'],'synthetic-lease');
+      assert.deepEqual(body.userIds,['staff-chen']);
+      assert.equal(body.robotCode,'synthetic-coffer');
+      pending.push({recipient:body.userIds[0],text:JSON.parse(body.msgParam).content});
+      return Response.json({processQueryKey:'SYN-COFFER-DM-'+pending.length});
+    }
+  });
+  assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
+  for(const [color,slug,state] of [['白色','white','partially_ready'],['黑色','black','delivered']]){
+    const result=await post(ownerBase+'/delivery',{color,version:1,path:'smb://fixture.example/studio/'+slug,confirmed:true},{authorization:token});
+    assert.equal(result.status,200,JSON.stringify(await result.clone().json()));
+    assert.equal((await runtime.sendShootingDelivery(send)).state,'accepted');
+    assert.equal((await (await get(chen)).json()).delivery.state,state);
+  }
+  assert.deepEqual(pending.map(m=>m.recipient),['staff-chen','staff-chen']);
+  assert.match(pending[0].text,/white/);
+  assert.equal((await runtime.sendShootingDelivery(send)).state,'empty');
+  const status=staff=>fetch(origin+'/internal/studio-shooting/status',{method:'POST',
+    headers:{authorization:'Bearer '+staff.repeat(43),'content-type':'application/json'},
+    body:JSON.stringify({id})});
+  assert.equal((await status('l')).status,404);
+  assert.equal((await status('q')).status,404);
+  assert.deepEqual(await (await status('s')).json(),{ok:true,id,state:'scheduled',orderId:approved.orderId,delivery:'delivered'});
+});

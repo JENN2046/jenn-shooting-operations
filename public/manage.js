@@ -327,14 +327,17 @@ function render(){
 // All user times are explicit Asia/Shanghai; host timezone is irrelevant.
 function local(iso){if(!iso||!Number.isFinite(Date.parse(iso)))return '时间待核对';const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(iso)).map(v=>[v.type,v.value]));return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;}
 async function enableStudioOwner(){
- const identity=state?.principal;
+ const identity=state?.principal, shootingReview=$('#shooting-review-entry');
  if(!identity||identity.role!=='administrator'||!identity.resourceIds.includes('Jenn')){
+  if(shootingReview)shootingReview.hidden=true;
   studioOwner?.clear();return;
  }
  if(studioOwner){studioOwner.enable();return;}
  try{
   const profile=await (await fetch('/api/client-profile',{cache:'no-store'})).json();
-  if(!profile.studioCoordinationDecision||identity!==state?.principal)return;
+  if(identity!==state?.principal)return;
+  if(shootingReview)shootingReview.hidden=!(browserSession.authenticated&&profile.studioShooting);
+  if(!profile.studioCoordinationDecision)return;
   const {bindStudioOwner}=await import('./studio-owner.js?v=studio-coordination-r2');
   if(identity!==state?.principal)return;
   studioOwner=bindStudioOwner({api,work,local,refresh,orders:()=>state?.orderFacts||[],

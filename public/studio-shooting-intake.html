@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JSO 拍摄申请</title>
+<link rel="stylesheet" href="/app.css?v=ui-20260922">
+<link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
+<link rel="stylesheet" href="./shooting-intake.css">
+<script type="module" src="./shooting-intake.js"></script></head>
+<body class="shooting-intake" data-public-board>
+<a class="skip-link" href="#shooting-main">跳至申请表</a>
+<header class="topbar"><div class="brand"><strong>Jenn 拍摄排班</strong><span>拍摄工作台</span></div>
+<nav aria-label="申请入口"><a href="#shooting-main" aria-current="page">拍摄申请</a></nav></header>
+<main id="shooting-main" class="shell">
+  <header class="form-heading">
+    <p class="form-kicker">平面拍摄</p>
+    <h1>拍摄申请</h1>
+    <p>告诉工作室要拍什么、什么时候要图。提交后等审核，不会直接占用档期。</p>
+  </header>
+  <form id="shooting-request" class="request-form">
+    <section class="form-section" aria-labelledby="basics-title">
+      <div class="form-section-heading"><span>01</span><h2 id="basics-title">基本信息</h2></div>
+      <div class="pair">
+        <label class="field"><span>款号 <small>必填</small></span><input name="sku" maxlength="100" placeholder="例如 A123" required></label>
+        <div class="field"><label for="desired-date">期望交付日期 <small>必填</small></label>
+          <div class="date-field"><input id="desired-date" name="desiredDate" type="date" required aria-describedby="desired-date-note">
+            <button type="button" class="date-trigger" data-date-picker aria-label="选择期望交付日期">选日期</button></div>
+          <small id="desired-date-note" class="hint">工作室审核后再确认实际交期。</small>
+        </div>
+      </div>
+    </section>
+    <section class="form-section" aria-labelledby="shots-title">
+      <div class="form-section-heading"><span>02</span><h2 id="shots-title">颜色和拍摄内容</h2></div>
+      <p class="hint">不同颜色可以选不同的图。例如白色做全套，黑色只补细节图。</p>
+      <div id="variants"></div>
+      <button type="button" class="secondary-button" id="add-variant">＋ 添加另一个颜色</button>
+    </section>
+    <section class="form-section" aria-labelledby="files-title">
+      <div class="form-section-heading"><span>03</span><h2 id="files-title">参考资料和备注</h2></div>
+      <label class="field"><span>参考图、PDF 或表格 <small>选填</small></span>
+        <input name="files" type="file" multiple aria-describedby="file-help"
+        accept="image/jpeg,image/png,image/webp,image/gif,image/heic,.pdf,.xls,.xlsx,.csv"></label>
+      <p class="hint" id="file-help">最多 10 个文件，合计不超过 40 MB。</p>
+      <ul id="file-summary" aria-live="polite"></ul>
+      <label class="field"><span>备注 <small>选填</small></span>
+        <textarea name="note" rows="3" maxlength="600" placeholder="例如：白色先出主图，黑色随后补齐。"></textarea></label>
+    </section>
+    <div class="actions"><button class="primary-button" type="submit">提交拍摄申请</button><span class="hint">提交后保留申请编号，可回来查进度。</span></div>
+  </form>
+  <p id="submission-status" role="status" aria-live="polite"></p>
+  <ul id="receipt-details"></ul>
+  <button type="button" id="check-receipt" hidden>查询原申请结果</button>
+  <button type="button" id="new-request" hidden>新建另一笔申请</button>
+  <details class="lookup">
+    <summary>已有申请？按编号查进度</summary>
+    <form id="lookup-request">
+      <label class="field"><span>申请编号</span><input name="id" maxlength="36" required></label>
+      <button type="submit">查询进度</button>
+    </form>
+  </details>
+  <template id="variant">
+    <fieldset class="variant">
+      <legend><span data-variant-number>颜色 1</span></legend>
+      <div class="variant-head">
+        <label class="field"><span>颜色 <small>必填</small></span><input data-field="color" maxlength="60" placeholder="例如 白色" required></label>
+        <button type="button" class="secondary-button" data-remove>移除</button>
+      </div>
+      <div class="shot-group" role="group" aria-label="拍摄图种">
+        <p>要拍哪些图 <small>至少选一项</small></p>
+        <div class="shot-options">
+          <label><input type="checkbox" value="3D图"><span>3D 图</span></label>
+          <label><input type="checkbox" value="细节图"><span>细节图</span></label>
+          <label><input type="checkbox" value="场景图"><span>场景图</span></label>
+          <label><input type="checkbox" value="功能图"><span>功能图</span></label>
+        </div>
+      </div>
+      <div class="pair">
+        <label class="field"><span>样品状态</span><select data-field="sample">
+          <option value="unknown">待确认</option><option value="ready">样品已到</option><option value="pending">样品还没到</option>
+        </select></label>
+        <div class="field"><label data-eta-label>预计到样日期 <small>选填</small></label>
+          <div class="date-field"><input data-field="sampleEta" type="date">
+            <button type="button" class="date-trigger" data-date-picker aria-label="选择预计到样日期">选日期</button></div>
+          <small class="hint">有预计日期就选，样品状态会更新为「还没到」。</small>
+        </div>
+      </div>
+    </fieldset>
+  </template>
+</main></body></html>

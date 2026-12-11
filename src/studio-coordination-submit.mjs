@@ -1,8 +1,12 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import {readStudioAvailability} from './studio-coordination-read.mjs';
 import {readKakaOrderFacts} from './kaka-board-r1a.mjs';
 import {createStudioDecisionRuntime} from './studio-coordination-decision.mjs';
+import {createStudioShootingIntake} from './studio-shooting-intake.mjs';
+import {createStudioShootingReview} from './studio-shooting-review.mjs';
+import {createStudioShootingDelivery} from './studio-shooting-delivery.mjs';
 
 const root='/api/v3/studio-coordination';
 export const studioAuthorityRoute='/internal/studio-coordination/authorize';
@@ -29,10 +33,10 @@ const cookie=req=>{
   const value=values.length===1?values[0].slice(cookieName.length+1):'';
   return tokenPattern.test(value)?digest(value):null;
 };
-async function json(req) {
+async function json(req, maxBytes=4096) {
   if(req.headers['content-type']!=='application/json')throw fail(415,'STUDIO_JSON_REQUIRED');
   const buf=[];let bytes=0;
-  for await(const part of req){bytes+=part.length;if(bytes>4096)throw fail(413,'STUDIO_INPUT_INVALID');buf.push(part);}
+  for await(const part of req){bytes+=part.length;if(bytes>maxBytes)throw fail(413,'STUDIO_INPUT_INVALID');buf.push(part);}
   try{return JSON.parse(Buffer.concat(buf).toString('utf8'));}catch{throw fail(400,'STUDIO_INPUT_INVALID');}
 }
 function validate(b) {
@@ -87,10 +91,13 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
 
 // This adapter only sees verified identities from server-side provisioning, never from a chat or request payload.
 export function createStudioCoordinationRuntime({filename,origin,orderDb,core,authorityKey,
-  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false}) {
+  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false,shootingIntake=null}) {
   const site=new URL(origin);
   if(site.origin!==origin||!(site.protocol==='https:'||allowLoopback&&site.protocol==='http:'&&site.hostname==='127.0.0.1')||
     !trustedKey.test(authorityKey||'')||!['submit','receipt'].every(name=>typeof core?.[name]==='function'))throw Error('STUDIO_RUNTIME_BINDING_REQUIRED');
+  if (shootingIntake && typeof shootingIntake.writeAdmission !== 'function') throw Error('STUDIO_SHOOTING_WRITE_GUARD_REQUIRED');
+  if (shootingIntake?.enableReview===true && (typeof shootingIntake.ownerSubjectId!=='string' ||
+    !shootingIntake.ownerSubjectId.trim() || shootingIntake.ownerSubjectId.length>160)) throw Error('STUDIO_SHOOTING_OWNER_BINDING_REQUIRED');
   const db=new DatabaseSync(filename);
   db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS studio_collaborator(subject TEXT PRIMARY KEY, label TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT;
@@ -99,6 +106,19 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
       payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
     CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
+  const intake = shootingIntake && createStudioShootingIntake({db,clock,
+    writeAdmission:shootingIntake.writeAdmission, mayAttach:shootingIntake.mayAttach,
+    uploadStore:shootingIntake.uploadStore});
+  const shootingReview=shootingIntake?.enableReview===true && createStudioShootingReview({
+    db,orders:orderDb,clock,writeAdmission:shootingIntake.writeAdmission,ownerSubjectId:shootingIntake.ownerSubjectId
+  });
+  const shootingDelivery=shootingReview && shootingIntake.delivery && createStudioShootingDelivery({
+    db,clock,writeAdmission:shootingIntake.writeAdmission, reviewStatus:shootingReview.status,
+    authorizeOwner:shootingReview.authorize,shareRoots:shootingIntake.delivery.shareRoots,
+    recipientFor:shootingIntake.delivery.recipientFor
+  });
+  const channelStatus=shootingReview && typeof shootingIntake.channelStatusSubject==='function'
+    ? shootingIntake.channelStatusSubject : null;
   const validOrder=(subject,orderId)=>orderId===null||mayUseOrder(subject,orderId)===true&&
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
   const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder});
@@ -131,7 +151,79 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     try{return project(requestId,await core.receipt(requestId));}
     catch{return project(requestId,null);}
   }
-  async function handle(req,res,url,{agent,authenticateOwner,isCurrentOwner}={}) {
+  async function handle(req,res,url,{agent,authenticateOwner,isCurrentOwner,createOrder}={}) {
+    if(url.pathname==='/internal/studio-shooting/status'){
+      if(!channelStatus)return false;
+      try{
+        if(req.method!=='POST'||url.search||!isLoopback(req)||req.headers.origin!==undefined||
+          ['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-real-ip'].some(k=>req.headers[k]!==undefined))
+          throw fail(404,'NOT_FOUND');
+        const credential=String(req.headers.authorization||'');
+        const key=/^Bearer ([A-Za-z0-9_-]{43,128})$/u.exec(credential)?.[1];
+        const subject=key&&channelStatus(key);
+        if(typeof subject!=='string'||!id.test(subject))throw fail(404,'NOT_FOUND');
+        const body=await json(req);
+        if(!exact(body,'id')||typeof body.id!=='string'||!uuid.test(body.id))throw fail(400,'STUDIO_SHOOTING_INVALID');
+        const receipt=intake.get(subject,body.id);
+        const business=shootingReview.status(receipt.id);
+        const delivery=shootingDelivery ? shootingDelivery.view(subject,receipt.id) : null;
+        // Only the minimum progress projection is sent to Core; file paths remain in JSO.
+        send(res,200,{ok:true,id:receipt.id,state:business.state,
+          ...(business.orderId&&{orderId:business.orderId}),
+          ...(delivery?.state&&{delivery:delivery.state})});
+      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_UNAVAILABLE'});}
+      return true;
+    }
+    const reviewRoot='/api/v3/business/shooting-intake';
+    if(url.pathname===reviewRoot+'-review'||url.pathname===reviewRoot+'-review.js'||url.pathname===reviewRoot+'-review.css'){
+      if(!shootingReview||req.method!=='GET'||url.search)return false;
+      try{
+        const owner=await authenticateOwner?.(req);
+        if(!owner)throw fail(401,'STUDIO_OWNER_REQUIRED');
+        shootingReview.authorize(owner,isCurrentOwner,false);
+        const asset=url.pathname.endsWith('.js')?'js':url.pathname.endsWith('.css')?'css':'html';
+        const contents=readFileSync(new URL('../public/studio-shooting-owner.'+asset,import.meta.url));
+        const type={js:'text/javascript',css:'text/css',html:'text/html'}[asset];
+        res.writeHead(200,{'Content-Type':type+'; charset=utf-8',
+          'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+        res.end(contents);
+      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_REVIEW_UNAVAILABLE'});}
+      return true;
+    }
+    const attachmentMatch=/^\/([a-f0-9-]+)\/attachments\/([A-Za-z0-9._:-]+)$/u.exec(url.pathname.slice(reviewRoot.length));
+    if(url.pathname.startsWith(reviewRoot+'/')&&attachmentMatch){
+      if(!shootingReview||req.method!=='GET'||url.search)return false;
+      try{
+        const owner=await authenticateOwner?.(req);
+        if(!owner)throw fail(401,'STUDIO_OWNER_REQUIRED');
+        const file=shootingReview.attachment({id:attachmentMatch[1],attachmentId:attachmentMatch[2],owner,
+          stillAuthorized:isCurrentOwner,read:shootingIntake.uploadStore?.read});
+        res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store',
+          'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.fileName),
+          'X-Content-Type-Options':'nosniff'});
+        res.end(file.bytes);
+      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_ATTACHMENT_UNAVAILABLE'});}
+      return true;
+    }
+    if (url.pathname===reviewRoot || url.pathname.startsWith(reviewRoot+'/')) {
+      if (!shootingReview) return false;
+      try {
+        const match=/^\/([a-f0-9-]+)\/(approve|delivery)$/u.exec(url.pathname.slice(reviewRoot.length));
+        if (url.search || !(req.method==='GET'&&url.pathname===reviewRoot || req.method==='POST'&&match)) throw fail(404,'NOT_FOUND');
+        if (req.method==='POST'&&req.headers.origin!==origin)throw fail(403,'STUDIO_ORIGIN_REQUIRED');
+        const owner=await authenticateOwner?.(req);
+        if(!owner)throw fail(401,'STUDIO_OWNER_REQUIRED');
+        const auth={owner,stillAuthorized:isCurrentOwner};
+        if (!match) send(res,200,{ok:true,items:shootingReview.list(auth)});
+        else if(match[2]==='approve') send(res,200,{ok:true,...await shootingReview.approve({...auth,id:match[1],input:await json(req,16*1024),createOrder})});
+        else {
+          if(!shootingDelivery)throw fail(404,'NOT_FOUND');
+          const {color,version,path,confirmed}=await json(req);
+          send(res,200,{ok:true,delivery:shootingDelivery.confirm({...auth,id:match[1],color,version,path,confirmed})});
+        }
+      } catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_REVIEW_UNAVAILABLE'});}
+      return true;
+    }
     if(url.pathname.startsWith(ownerRoot)){
       if(!decisions){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
       try{
@@ -150,6 +242,75 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     }
     const action=url.pathname.slice(root.length+1);
     if(await authorize(req,res,url))return true;
+    if (url.pathname === root+'/shooting-intake.css') {
+      if (!intake || !shootingIntake.uploadStore || req.method!=='GET' || url.search) return false;
+      const content=readFileSync(new URL('../public/studio-shooting-intake.css',import.meta.url));
+      res.writeHead(200,{'Content-Type':'text/css; charset=utf-8','Cache-Control':'no-store'});
+      res.end(content);return true;
+    }
+    if (url.pathname === root+'/shooting-entry' || url.pathname === root+'/shooting-entry.js') {
+      if (!intake || !shootingIntake.uploadStore || req.method!=='GET' || url.search) return false;
+      const js=url.pathname.endsWith('.js');
+      const content=readFileSync(new URL('../public/studio-shooting-entry.'+(js?'js':'html'),import.meta.url));
+      res.writeHead(200,{'Content-Type':js?'text/javascript; charset=utf-8':'text/html; charset=utf-8',
+        'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+      res.end(content);return true;
+    }
+    if (url.pathname === root+'/shooting-application' || url.pathname === root+'/shooting-intake.js') {
+      if (!intake || !shootingIntake.uploadStore || req.method !== 'GET' || url.search) return false;
+      try {
+        needSession(req);
+        const page = url.pathname.endsWith('/shooting-application');
+        const file = page ? 'studio-shooting-intake.html' : 'studio-shooting-intake.js';
+        const contents=readFileSync(new URL('../public/'+file,import.meta.url));
+        res.writeHead(200, {'Content-Type':page?'text/html; charset=utf-8':'text/javascript; charset=utf-8',
+          'Cache-Control':'no-store','Referrer-Policy':'no-referrer'});
+        res.end(contents);
+      } catch (e) { send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_UNAVAILABLE'}); }
+      return true;
+    }
+    if (url.pathname === root+'/shooting-intake/uploads') {
+      if (!intake || !shootingIntake.uploadStore) return false;
+      try {
+        if (req.method !== 'POST' || url.searchParams.size !== 2 || !url.searchParams.has('id') || !url.searchParams.has('kind')) throw fail(404,'NOT_FOUND');
+        if (req.headers.origin !== origin) throw fail(403,'STUDIO_ORIGIN_REQUIRED');
+        const identity = needSession(req), intakeId = url.searchParams.get('id'), kind = url.searchParams.get('kind');
+        if(!uuid.test(intakeId || '') || !['image','attachment'].includes(kind)) throw fail(400,'STUDIO_SHOOTING_INVALID');
+        const max=kind==='image'?12*1024*1024:20*1024*1024;
+        if(Number(req.headers['content-length'])>max)throw fail(413,'STUDIO_SHOOTING_UPLOAD_SIZE');
+        const chunks=[];let size=0;
+        for await(const chunk of req){
+          size+=chunk.length;if(size>max)throw fail(413,'STUDIO_SHOOTING_UPLOAD_SIZE');chunks.push(chunk);
+        }
+        let originalName;
+        try{originalName=decodeURIComponent(req.headers['x-file-name']||'');}catch{throw fail(400,'STUDIO_SHOOTING_INVALID');}
+        const contentType=String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+        needSession(req,identity.subject);
+        send(res,201,intake.upload(identity.subject,intakeId,{kind,originalName,contentType,buffer:Buffer.concat(chunks)}));
+      }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_UPLOAD_UNAVAILABLE'});}
+      return true;
+    }
+    if (url.pathname === root+'/shooting-intake') {
+      if (!intake) return false;
+      try {
+        if (req.method === 'GET' && url.searchParams.size === 1 && url.searchParams.has('id')) {
+          const {subject} = needSession(req);
+          const receipt=intake.get(subject,url.searchParams.get('id'));
+          const business=shootingReview ? shootingReview.status(receipt.id) : null;
+          const delivery=shootingDelivery ? shootingDelivery.view(subject,receipt.id) : null;
+          send(res,200,{...receipt,...business,...(delivery?.state&&{delivery})});
+        } else if (req.method === 'POST' && !url.search) {
+          if (req.headers.origin !== origin) throw fail(403,'STUDIO_ORIGIN_REQUIRED');
+          const identity = needSession(req);
+          const input = await json(req,16*1024);
+          needSession(req,identity.subject);
+          send(res,202,intake.submit(identity.subject,input));
+        } else throw fail(404,'NOT_FOUND');
+      } catch (e) {
+        send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_SHOOTING_UNAVAILABLE'});
+      }
+      return true;
+    }
     if(!url.pathname.startsWith(root+'/')||!['colleague','redeem','matter','matters'].includes(action))return false;
     try{
       if(req.method==='GET'&&action==='colleague'&&!url.search){
@@ -227,7 +388,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_COORDINATION_UNAVAILABLE'});}
     return true;
   }
-  return {handle,issueVerifiedInvite,revoke,decisionsEnabled:Boolean(decisions),close:()=>db.close()};
+  return {handle,issueVerifiedInvite,revoke,...(shootingDelivery&&{sendShootingDelivery:shootingDelivery.sendNext}),decisionsEnabled:Boolean(decisions),close:()=>db.close()};
 }
 
 export function createStudioCoordinationCoreClient({origin,credential,storageId}) {
