@@ -7,6 +7,7 @@ import {createTrustedPrincipal} from '../src/authorization-v2.mjs';
 import {createStudioCoordinationRuntime} from '../src/studio-coordination-submit.mjs';
 import {studioShootingUploadPort} from '../src/studio-shooting-upload-port.mjs';
 import {createStudioShootingDingTalkSender} from '../src/studio-shooting-dingtalk.mjs';
+import {createSqliteSchedulingQuiescenceV1} from '../src/sqlite-scheduling-quiescence-v1.mjs';
 
 test('one synthetic JSO application goes from private form and attached PDF to human approval and delivery', async t=>{
   const f=await launch(); t.after(()=>f.close());
@@ -59,12 +60,24 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),pdf);
   const approval={confirmed:true,expectedScheduleRevision:before.scheduleRevision,expectedProjectionRevision:before.projectionRevision,submission:{...submission(1),note:acceptedIntake.request.note}};
   assert.equal((await post(ownerBase+'/approve',approval,{cookie:chen})).status,401);
-  const approved=await (await post(ownerBase+'/approve',approval,{authorization:token})).json();
+  const db=f.server.store.db, maintenance=createSqliteSchedulingQuiescenceV1({db,now:()=>new Date('2026-10-12T00:00:00.000Z')});
+  const lease=maintenance.acquire({leaseId:'COFFER-FIXTURE-MAINTENANCE',owner:'Jenn'});
+  const ownerPost=body=>post(ownerBase+'/approve',body,{authorization:token});
+  try {
+    assert.equal((await (await ownerPost(approval)).json()).state,'review_required');
+    assert.equal(db.prepare('SELECT 1 FROM operations WHERE operation_id=?').get('coffer-intake:'+id),undefined);
+    assert.deepEqual((await f.state()).revisions,before);
+    assert.equal(nativeCalls.length,1);
+  } finally {maintenance.release(lease);}
+  assert.equal((await (await ownerPost(approval)).json()).state,'review_required');
+  assert.equal(nativeCalls.length,1);
+  const approved=await (await ownerPost({...approval,retryRejected:true})).json();
   assert.equal(approved.state,'approved',JSON.stringify(approved));
   assert.equal(f.server.store.db.prepare('SELECT claimed_task_id FROM uploads WHERE id=?').get(attachmentId).claimed_task_id,approved.orderId);
   assert.equal((await f.state()).revisions.scheduleRevision,before.scheduleRevision);
-  assert.equal((await post(ownerBase+'/approve',approval,{authorization:token})).status,200);
-  assert.equal(nativeCalls.length,1);
+  assert.deepEqual(await (await ownerPost({...approval,retryRejected:true})).json(),approved);
+  assert.equal(nativeCalls.length,2);
+  assert.equal(db.prepare('SELECT count(*) n FROM requests_v2 WHERE source_operation_id=?').get('coffer-intake:'+id).n,1);
   const r=(await f.state()).revisions;
   await f.ok('/api/v3/business/requests/'+approved.orderId+'/duration',{
     operationId:'SYN-COFFER-DURATION',requestId:approved.orderId,expectedScheduleRevision:r.scheduleRevision,

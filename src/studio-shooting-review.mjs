@@ -90,7 +90,7 @@ export function createStudioShootingReview({db,orders,writeAdmission,ownerSubjec
       if(!find(id)||find(id).revoked)fail(404,'STUDIO_SHOOTING_NOT_FOUND');
       const result=await createOrder({principal:owner,command});
       if(result?.ok===false && ['INVALID_REQUEST','INVALID_UPLOAD_REFERENCE','SCHEDULING_REVISION_CONFLICT','FORBIDDEN',
-        'WRITE_ADMISSION_DISABLED','BUSINESS_SCHEMA12_REQUIRED'].includes(result.code))
+        'SCHEDULING_QUIESCENCE_HELD','WRITE_ADMISSION_DISABLED','BUSINESS_SCHEMA12_REQUIRED'].includes(result.code))
         db.prepare("UPDATE studio_shooting_owner_attempt SET state='rejected' WHERE intake_id=?").run(id);
     }catch{/* Don't replay: the existing V3 receipt, not an exception, resolves the result. */}
     return status(id);
