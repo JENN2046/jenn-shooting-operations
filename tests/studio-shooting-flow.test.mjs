@@ -110,4 +110,21 @@ test('one synthetic JSO application goes from private form and attached PDF to h
   assert.equal((await status('l')).status,404);
   assert.equal((await status('q')).status,404);
   assert.deepEqual(await (await status('s')).json(),{ok:true,id,state:'scheduled',orderId:approved.orderId,delivery:'delivered'});
+  for(let i=0;i<31;i++){
+    const added=await post(api+'/shooting-intake',{id:randomUUID(),sku:'PAGE-'+i,variants:[variant('白色')],
+      desiredDate:'2026-10-13',note:'',attachmentIds:[]},{cookie:chen});
+    assert.equal(added.status,202);
+  }
+  const queue=origin+'/api/v3/business/shooting-intake';
+  const list=async (url,headers={authorization:token})=>fetch(url,{headers});
+  const page1=await (await list(queue)).json();
+  assert.equal(page1.items.length,30);
+  assert.ok(page1.nextCursor);
+  const page2url=queue+'?'+new URLSearchParams({cursor:page1.nextCursor});
+  assert.equal((await list(page2url,{cookie:chen})).status,401);
+  assert.equal((await list(queue+'?cursor=bad')).status,400);
+  const page2=await (await list(page2url)).json();
+  assert.equal(page2.items.find(item=>item.id===id)?.state,'scheduled');
+  assert.equal(page2.nextCursor,null);
+  assert.equal(new Set([...page1.items,...page2.items].map(item=>item.id)).size,32);
 });

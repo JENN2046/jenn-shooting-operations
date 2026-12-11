@@ -20,6 +20,10 @@
   </div>
   <p id="review-status" role="status" aria-live="polite"></p>
   <div id="items"></div>
+  <nav aria-label="申请分页" class="review-tools">
+    <button type="button" id="review-previous" class="secondary" disabled>上一页</button>
+    <button type="button" id="review-next" class="secondary" disabled>下一页</button>
+  </nav>
   <template id="approval">
     <form class="review-controls">
       <label>正式工单名称 <input name="name" required maxlength="120"></label>

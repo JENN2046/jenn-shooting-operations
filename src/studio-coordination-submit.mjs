@@ -209,12 +209,15 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
       if (!shootingReview) return false;
       try {
         const match=/^\/([a-f0-9-]+)\/(approve|delivery)$/u.exec(url.pathname.slice(reviewRoot.length));
-        if (url.search || !(req.method==='GET'&&url.pathname===reviewRoot || req.method==='POST'&&match)) throw fail(404,'NOT_FOUND');
+        const list=req.method==='GET'&&url.pathname===reviewRoot;
+        if (!(list || req.method==='POST'&&match&&!url.search)) throw fail(404,'NOT_FOUND');
+        if(list&&([...url.searchParams.keys()].some(key=>key!=='cursor')||url.searchParams.getAll('cursor').length>1))
+          throw fail(400,'STUDIO_SHOOTING_CURSOR_INVALID');
         if (req.method==='POST'&&req.headers.origin!==origin)throw fail(403,'STUDIO_ORIGIN_REQUIRED');
         const owner=await authenticateOwner?.(req);
         if(!owner)throw fail(401,'STUDIO_OWNER_REQUIRED');
         const auth={owner,stillAuthorized:isCurrentOwner};
-        if (!match) send(res,200,{ok:true,items:shootingReview.list(auth)});
+        if (list) send(res,200,{ok:true,...shootingReview.list({...auth,cursor:url.searchParams.get('cursor')})});
         else if(match[2]==='approve') send(res,200,{ok:true,...await shootingReview.approve({...auth,id:match[1],input:await json(req,16*1024),createOrder})});
         else {
           if(!shootingDelivery)throw fail(404,'NOT_FOUND');

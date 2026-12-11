@@ -1,6 +1,7 @@
 import {browserSession} from '/browser-session.js';
 const base='/api/v3/business/shooting-intake', area=document.querySelector('#items'), status=document.querySelector('#review-status');
-let busy=false;
+let busy=false, cursors=[null], nextCursor=null, refreshId=0;
+const previous=document.querySelector('#review-previous'), nextPage=document.querySelector('#review-next');
 const states={received:'待审核',approved:'已登记，待排期',scheduled:'已排期',order_closed:'工单已关闭',
   review_required:'审核待处理',review_unknown:'审核结果待核对'};
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
@@ -20,7 +21,11 @@ async function interact(form,fn){
   finally{busy=false;if(button.isConnected)button.disabled=false;}
 }
 async function refresh(show=true){
-  const {items}=await query(base);
+  const requestId=++refreshId, cursor=cursors.at(-1);
+  const {items,nextCursor:following}=await query(cursor?base+'?'+new URLSearchParams({cursor}):base);
+  if(requestId!==refreshId)return;
+  nextCursor=following;
+  previous.disabled=cursors.length===1;nextPage.disabled=!following;
   const next=document.createDocumentFragment();
   for(const item of items){
     const card=document.createElement('section'), overview=document.createElement('div'), action=document.createElement('div');
@@ -49,15 +54,17 @@ async function refresh(show=true){
       });
       files.className='review-downloads';overview.append(files);
     }
-    if(item.state==='received'){
+    if(item.state==='received'||item.state==='review_required'){
+      const retry=item.state==='review_required';
       const form=makeForm('approval');form.elements.name.value=sku;
+      if(retry)form.querySelector('button[type=submit]').textContent='确认重新登记';
       form.elements.count.value=String(variants.reduce((n,v)=>n+v.shots.length,0));
       form.elements.brief.value=variants.map(v=>v.color+' '+v.shots.join('、')).join('；').slice(0,100);
       form.addEventListener('submit',e=>{
         e.preventDefault();void interact(form,async data=>{
           const {revisions}=await query('/api/v3/business/state');
           const subtype=data.get('subtype');
-          const result=await query(base+'/'+item.id+'/approve',{confirmed:data.has('consent'),
+          const result=await query(base+'/'+item.id+'/approve',{confirmed:data.has('consent'),...(retry&&{retryRejected:true}),
             expectedScheduleRevision:revisions.scheduleRevision,expectedProjectionRevision:revisions.projectionRevision,
             submission:{schemaVersion:3,productionType:'平面',name:data.get('name'),
               kind:['场景','模特'].includes(subtype)?subtype:'静物',shootingSubtype:subtype,
@@ -67,7 +74,7 @@ async function refresh(show=true){
           return result.state==='approved'?'正式工单已登记，尚未占档。':'审核状态：'+(states[result.state]||result.state);
         });
       });
-      action.append(node('h3','审核登记'),node('p','登记成功后，再去排程确认具体时段。'),form);
+      action.append(node('h3','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'登记成功后，再去排程确认具体时段。'),form);
     }
     if(item.state==='scheduled'){
       const form=makeForm('delivery');
@@ -90,5 +97,14 @@ async function load(){
   try{await browserSession.init();if(!browserSession.authenticated){status.textContent='请先在 JSO 管理台登录。';return;}document.querySelector('#management-shell').dataset.authenticated='true';await refresh();}
   catch{status.textContent='无法读取审核队列，请确认 JSO 管理员身份。';}
 }
-document.querySelector('#refresh').addEventListener('click',()=>{if(!busy)void load();});
+async function movePage(target) {
+  if(busy)return;
+  busy=true;
+  const before=cursors;cursors=target;previous.disabled=true;nextPage.disabled=true;
+  try{await refresh();}catch{cursors=before;previous.disabled=cursors.length===1;nextPage.disabled=!nextCursor;status.textContent='未能翻页，请重试。';}
+  finally{busy=false;}
+}
+previous.addEventListener('click',()=>{if(cursors.length>1)void movePage(cursors.slice(0,-1));});
+nextPage.addEventListener('click',()=>{if(nextCursor)void movePage([...cursors,nextCursor]);});
+document.querySelector('#refresh').addEventListener('click',()=>{if(!busy){cursors=[null];void load();}});
 void load();

@@ -42,10 +42,16 @@ export function createStudioShootingReview({db,orders,writeAdmission,ownerSubjec
   function ownerView(row){
     return {id:row.id,submittedBy:row.label,request:JSON.parse(row.payload),...status(row.id)};
   }
-  function list({owner,stillAuthorized}) {
+  function list({owner,stillAuthorized,cursor=null}) {
     authorize(owner,stillAuthorized,false);
-    return db.prepare(`SELECT i.*, c.label FROM studio_shooting_intake i JOIN studio_collaborator c
-      ON c.subject=i.subject WHERE c.revoked=0 ORDER BY i.created DESC,i.id DESC LIMIT 30`).all().map(ownerView);
+    const match=typeof cursor==='string'&&/^(\d{1,16}):([a-f0-9-]{36})$/u.exec(cursor);
+    if(cursor!==null&&(!match||!Number.isSafeInteger(Number(match[1]))||!typedId(match[2])))
+      fail(400,'STUDIO_SHOOTING_CURSOR_INVALID');
+    const rows=db.prepare(`SELECT i.*, c.label FROM studio_shooting_intake i JOIN studio_collaborator c
+      ON c.subject=i.subject WHERE c.revoked=0 ${match?'AND (i.created,i.id)<(?,?)':''}
+      ORDER BY i.created DESC,i.id DESC LIMIT 31`).all(...(match?[Number(match[1]),match[2]]:[]));
+    const page=rows.slice(0,30), tail=page.at(-1);
+    return {items:page.map(ownerView),nextCursor:rows.length>30?`${tail.created}:${tail.id}`:null};
   }
   function attachment({id,attachmentId,owner,stillAuthorized,read}){
     authorize(owner,stillAuthorized,false);
@@ -59,7 +65,9 @@ export function createStudioShootingReview({db,orders,writeAdmission,ownerSubjec
     const row=find(id);
     if(!row||row.revoked)fail(404,'STUDIO_SHOOTING_NOT_FOUND');
     const already=status(id);
-    if(already.state!=='received')return already;
+    const retry=already.state==='review_required'&&input?.retryRejected===true;
+    if(!retry&&already.state!=='received')return already;
+    if(!retry&&input?.retryRejected===true)fail(409,'STUDIO_SHOOTING_RETRY_NOT_APPLICABLE');
     if(!input||input.confirmed!==true||!Number.isSafeInteger(input.expectedScheduleRevision)
       ||!Number.isSafeInteger(input.expectedProjectionRevision)||typeof createOrder!=='function'
       ||!input.submission||typeof input.submission!=='object'||Array.isArray(input.submission))fail(400,'STUDIO_SHOOTING_APPROVAL_INVALID');
@@ -68,8 +76,11 @@ export function createStudioShootingReview({db,orders,writeAdmission,ownerSubjec
       requestedBy:row.label,uploadIds:attachmentIds};
     if(!validateV3Submission(submission).ok)fail(400,'STUDIO_SHOOTING_APPROVAL_INVALID');
     // No transaction is held across the native JSO write. Persist the dispatch fence first.
-    const acquired=db.prepare("INSERT INTO studio_shooting_owner_attempt VALUES(?,?,'pending',?) ON CONFLICT(intake_id) DO NOTHING")
-      .run(id,owner.subjectId,clock()).changes===1;
+    const acquired=(retry
+      ? db.prepare("UPDATE studio_shooting_owner_attempt SET state='pending', created=? WHERE intake_id=? AND owner=? AND state='rejected'")
+        .run(clock(),id,owner.subjectId)
+      : db.prepare("INSERT INTO studio_shooting_owner_attempt VALUES(?,?,'pending',?) ON CONFLICT(intake_id) DO NOTHING")
+        .run(id,owner.subjectId,clock())).changes===1;
     if(!acquired)return status(id);
     const command={submission,expectedScheduleRevision:input.expectedScheduleRevision,expectedProjectionRevision:input.expectedProjectionRevision};
     try {

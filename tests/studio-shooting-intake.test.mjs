@@ -156,7 +156,7 @@ test('only current JSO owner converts a verified intake once; applicant sees aut
   assert.throws(()=>review.list({owner:blocked,stillAuthorized}),{code:'STUDIO_OWNER_REQUIRED'});
   assert.throws(()=>review.list({owner:reader,stillAuthorized}),{code:'STUDIO_OWNER_REQUIRED'});
   assert.throws(()=>review.list({owner:principal('other','administrator',[f.resourceId]),stillAuthorized}),{code:'STUDIO_OWNER_REQUIRED'});
-  assert.equal(review.list({owner,stillAuthorized})[0].state,'received');
+  assert.equal(review.list({owner,stillAuthorized}).items[0].state,'received');
   const revisions=(await f.state()).revisions;
   const input={confirmed:true,expectedScheduleRevision:revisions.scheduleRevision,
     expectedProjectionRevision:revisions.projectionRevision,submission:{...submission(1),sku:'ignored fake',requestedBy:'ignored fake'}};
@@ -183,4 +183,34 @@ test('only current JSO owner converts a verified intake once; applicant sees aut
   assert.deepEqual(await review.approve(uncertain),{state:'review_unknown'});
   assert.deepEqual(await review.approve(uncertain),{state:'review_unknown'});
   assert.equal(writes,2);
+  assert.deepEqual(await review.approve({...uncertain,input:{...input,retryRejected:true}}),{state:'review_unknown'});
+  assert.equal(writes,2);
+
+  const third={...body,id:randomUUID()};
+  intake.submit('chen',third);
+  const fresh=(await f.state()).revisions;
+  const realOrder=async ({command})=>{writes++;return (await f.call('/api/v3/business/requests',command)).body;};
+  const corrected={...input,expectedScheduleRevision:fresh.scheduleRevision,expectedProjectionRevision:fresh.projectionRevision};
+  const stale={...args,id:third.id,input:{...corrected,expectedProjectionRevision:fresh.projectionRevision-1},createOrder:realOrder};
+  assert.deepEqual(await review.approve(stale),{state:'review_required'});
+  const op='coffer-intake:'+third.id;
+  assert.equal(orders.prepare('SELECT 1 FROM operations WHERE operation_id=?').get(op),undefined);
+  assert.deepEqual(await review.approve({...stale,input:corrected}),{state:'review_required'});
+  const retry={...stale,input:{...corrected,retryRejected:true}};
+  const [resolved, concurrent]=await Promise.all([review.approve(retry),review.approve(retry)]);
+  assert.equal(resolved.state,'approved');
+  assert.ok(['review_unknown','approved'].includes(concurrent.state));
+  assert.deepEqual(await review.approve(retry),resolved);
+  assert.equal(writes,4);
+  assert.equal(orders.prepare('SELECT count(*) n FROM requests_v2 WHERE source_operation_id=?').get(op).n,1);
+
+  for(let i=0;i<32;i++)intake.submit('chen',{...body,id:randomUUID(),sku:'PAGED-'+i});
+  const first=review.list({owner,stillAuthorized});
+  assert.equal(first.items.length,30);
+  const rest=review.list({owner,stillAuthorized,cursor:first.nextCursor});
+  assert.equal(rest.items.length,5);
+  assert.equal(rest.nextCursor,null);
+  assert.equal(new Set([...first.items,...rest.items].map(row=>row.id)).size,35);
+  assert.throws(()=>review.list({owner,stillAuthorized,cursor:'invalid'}),{code:'STUDIO_SHOOTING_CURSOR_INVALID'});
+  assert.throws(()=>review.list({owner:reader,stillAuthorized,cursor:first.nextCursor}),{code:'STUDIO_OWNER_REQUIRED'});
 });
