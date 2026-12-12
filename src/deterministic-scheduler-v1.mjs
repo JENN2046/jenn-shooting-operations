@@ -86,16 +86,20 @@ function expectedOverrun(candidate, resource, stats, durationMs) {
     && (stat.reflectivity === null || stat.reflectivity === candidate.reflectivity));
 }
 
-export function firstSlot(window, busy, durationMs, bufferMs, planningStart, planningEnd) {
+export function firstSlot(window, busy, durationMs, bufferMs, planningStart, planningEnd, capBufferAtWorkBlockEnd=false) {
   let start = Math.max(Date.parse(window.start), planningStart);
-  const limit = Math.min(Date.parse(window.end), planningEnd);
+  const windowEnd = Date.parse(window.end);
+  const limit = Math.min(windowEnd, planningEnd);
+  const bufferEnd = at => capBufferAtWorkBlockEnd
+    ? Math.min(at + durationMs + bufferMs, windowEnd)
+    : at + durationMs + bufferMs;
   for (const interval of busy) {
     if (interval.end <= start) continue;
-    if (interval.start >= start + durationMs + bufferMs) break;
+    if (interval.start >= bufferEnd(start)) break;
     start = Math.max(start, interval.end);
   }
   return Number.isSafeInteger(start + durationMs + bufferMs)
-    && start + durationMs + bufferMs <= limit ? start : null;
+    && start + durationMs <= limit && (capBufferAtWorkBlockEnd || bufferEnd(start) <= limit) ? start : null;
 }
 
 function localDate(formatter, instant) {

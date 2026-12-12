@@ -9,6 +9,13 @@
 - `createHttpApp` 中隔离测试显式启用；正式 server 没有启用路径，也没有新增正式凭据。
 - 定向入口：`node --test tests/studio-coordination-read.test.mjs`。Chrome 双端：`JSO_PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs node scripts/verify-studio-coordination-browser.mjs`。测试用的都是合成工单。
 
+
+### 规则式查档与上线边界
+- 只改查档：明确起止按原时段核对；只改日期保留同单时段；明确另单则重置条件。歧义、互相冲突或不能精确表达的范围先说明或追问，不换区间查。聊天里的确认、提交、审批不触发排程或申请写入。
+- 工作段末尾截断拍后缓冲、超时预检只在隔离环境分别显式设置 `studioCapBufferAtBlockEnd`、`studioOvertimePreview` 后生效；默认均关闭。后者只解释是否需要 Jenn 确认，不发申请、不占档。普通起止查询和跨天估算仍受现有 `studioCoordinationEnabled`、公开看板与 Schema 12 三重检查。
+- 本次不接入正式 `src/server.mjs`，不改部署工作流、提交/审批接口、实际排程规则或线上开关。合入代码不代表已上线。若将来启用，另行联验并批准开关、权限和回退路径。
+- 合成浏览器回归：`scripts/verify-studio-scope-browser.mjs`、`scripts/verify-studio-restrictions-browser.mjs`（`JSO_PUPPETEER_MODULE` 指向本机 puppeteer-core，`JSO_CHROME_EXECUTABLE` 指向本机 Chrome）。两者仅本机回环，逐条断言实际查询参数、零写请求与排程未变。
+
 ## B · 隔离协调闭环
 - 现有公开看板仍免登录、只读。空档旁可直接选用时段；也可手填插单或改期需求。核对卡片显示工单号（如有关联）、北京时间、时长、紧急程度和原因。首次确认前核验同事身份，表单不跳走，不会清空。通过可信服务端签发 15 分钟单次验证码，成功后设可复用、可撤销的 7 天同事会话；同事不获得管理员权限。
 - 不从姓名或工单号推断权限。没有 JSO 权威提供的本人订单权限时拒绝关联订单请求；新插单可不关联旧单。HTTP 层可注入 `mayUseOrder` 对接既有订单授权，隔离验收使用合成映射。默认未接线时不允许任何私有订单。
