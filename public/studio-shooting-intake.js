@@ -17,6 +17,18 @@ let requestId = sessionStorage.getItem(key) || crypto.randomUUID();
 let busy = false;
 let receiptOnly = Boolean(sessionStorage.getItem(key));
 let variantSequence=0;
+const missingShots='还有颜色未选择图种，已定位到首次需要补填的颜色。';
+function markShots(row,missing){
+  const warning=row.querySelector('[data-shot-error]');
+  const color=row.querySelector('[data-field=color]').value.trim();
+  const name=row.querySelector('[data-variant-number]').textContent;
+  warning.hidden=!missing;
+  warning.textContent=missing?name+(color?'（'+color+'）':'')+'：请选择至少一种图。':'';
+  for(const box of row.querySelectorAll('.shot-options input')){
+    if(missing){box.setAttribute('aria-invalid','true');box.setAttribute('aria-describedby',warning.id);}
+    else{box.removeAttribute('aria-invalid');box.removeAttribute('aria-describedby');}
+  }
+}
 function bindDates(root){
   for(const button of root.querySelectorAll('[data-date-picker]')){
     const input=button.parentElement.querySelector('input[type=date]');
@@ -30,7 +42,9 @@ function syncRows(){
   [...variants.children].forEach((row,index)=>{
     row.querySelector('[data-variant-number]').textContent='颜色 '+(index+1);
     row.querySelector('[data-remove]').hidden=variants.children.length===1;
+    if(!row.querySelector('[data-shot-error]').hidden)markShots(row,true);
   });
+  if(status.textContent===missingShots&&!variants.querySelector('[data-shot-error]:not([hidden])'))message('');
   document.querySelector('#add-variant').disabled=variants.children.length>=12;
 }
 bindDates(form);
@@ -41,6 +55,15 @@ function addVariant() {
   const sample = row.querySelector('[data-field=sample]'), eta = row.querySelector('[data-field=sampleEta]');
   eta.id='sample-eta-'+(++variantSequence);
   row.querySelector('[data-eta-label]').htmlFor=eta.id;
+  row.querySelector('[data-shot-error]').id='shot-error-'+variantSequence;
+  const shotGroup=row.querySelector('.shot-group');
+  shotGroup.addEventListener('change',()=>{
+    if(shotGroup.querySelector('input:checked'))markShots(row,false);
+    if(status.textContent===missingShots&&!variants.querySelector('[data-shot-error]:not([hidden])'))message('');
+  });
+  row.querySelector('[data-field=color]').addEventListener('input',()=>{
+    if(!row.querySelector('[data-shot-error]').hidden)markShots(row,true);
+  });
   eta.addEventListener('change',()=>{if(eta.value)sample.value='pending';});
   sample.addEventListener('change',()=>{if(sample.value!=='pending')eta.value='';});
   row.querySelector('[data-remove]').addEventListener('click',()=>{if(!busy&&variants.children.length>1){row.remove();syncRows();}});
@@ -106,13 +129,22 @@ form.addEventListener('submit',async event=>{
   event.preventDefault();
   if(busy||receiptOnly)return;
   const data=new FormData(form);
-  const selected=[...variants.children].map(row=>({
+  const rows=[...variants.children];
+  const selected=rows.map(row=>({
     color:row.querySelector('[data-field=color]').value.trim(),
     shots:[...row.querySelectorAll('input:checked')].map(input=>input.value),
     sample:row.querySelector('[data-field=sample]').value,
     sampleEta:row.querySelector('[data-field=sampleEta]').value||null
   }));
-  if(selected.some(row=>!row.shots.length)){message('请为每个颜色至少选择一种图。');return;}
+  selected.forEach(({shots},i)=>markShots(rows[i],!shots.length));
+  const missing=selected.findIndex(row=>!row.shots.length);
+  if(missing!==-1){
+    message(missingShots);
+    const group=rows[missing].querySelector('.shot-group');
+    group.scrollIntoView({block:'center',behavior:'instant'});
+    group.querySelector('input').focus({preventScroll:true});
+    return;
+  }
   const files=[...form.elements.files.files];
   if(files.length>10||files.reduce((n,f)=>n+f.size,0)>40*1024*1024){message('最多 10 个附件，合计不超过 40 MB。');return;}
   const attachmentIds=[];

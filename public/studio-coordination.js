@@ -13,15 +13,58 @@ function cnNumber(value){
   if(parts.length===2){const [h,l]=parts;return (h?cnDigits.indexOf(h):1)*10+(l?cnDigits.indexOf(l):0);}
   return NaN;
 }
-export function parseStudioQuestion(text,today,defaults={}) {
-  const date=text.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0]||
-    (/后天/.test(text)?days(today,2):/明天|明早/.test(text)?days(today,1):/今天|今日|今早/.test(text)?today:null);
-  const band=/下午/.test(text)?'afternoon':/上午|早上|明早|今早/.test(text)?'morning':/晚上|晚间/.test(text)?'evening':null;
-  const match=text.match(/([0-9]{1,3}|[零一二三四五六七八九十两]{1,3})\s*(分钟|分(?:钟)?\b|个?小时)/);
-  const duration=/半\s*(?:个)?小时/.test(text)?30:match?cnNumber(match[1])*(match[2].includes('小时')?60:1):null;
-  return {date:date||defaults.date,band:band||defaults.band||'any',duration:duration??defaults.duration};
+function questionDate(text,today) {
+  const dates=[];
+  const calendar=/(?:(?:([0-9]{4})[-/年])?([0-9]{1,2})[/月]([0-9]{1,2})(?:日|号)?|([0-9]{4})-([0-9]{1,2})-([0-9]{1,2}))(?![0-9])/g;
+  for(const [,localYear,localMonth,localDay,isoYear,isoMonth,isoDate] of text.matchAll(calendar)){
+    const year=localYear||isoYear,month=localMonth||isoMonth,day=localDay||isoDate;
+    const value=(year||today.slice(0,4))+'-'+month.padStart(2,'0')+'-'+day.padStart(2,'0');
+    if(!Number.isFinite(Date.parse(value))||days(value,0)!==value)return null;
+    dates.push(value);
+  }
+  const relative={大后天:3,后天:2,明天:1,明早:1,明晚:1,明日:1,今天:0,今日:0,今早:0,今晚:0,昨天:-1,昨晚:-1,前天:-2,大前天:-3};
+  for(const [term] of text.matchAll(/大后天|后天|明天|明早|明晚|明日|今天|今日|今早|今晚|昨天|昨晚|大前天|前天/g))dates.push(days(today,relative[term]));
+  const weekday=new Date(today+'T00:00:00Z').getUTCDay()||7;
+  for(const [,week,name] of text.matchAll(/(这|本|下)?(?:周|星期)([一二三四五六日天])/g)){
+    const target=('一二三四五六日天'.indexOf(name)%7)+1, offset=target-weekday;
+    dates.push(days(today,offset+(week==='下'||!week&&offset<0?7:0)));
+  }
+  // A stated but unrecognised date must never fall back to a different day.
+  if(/上(?:周|星期)|[0-9一二三四五六七八九十]+(?:个)?(?:天|周|星期)[以之]?[前后]/.test(text)
+      ||(!dates.length&&/[0-9零一二三四五六七八九十]+(?:年|月|号|日)|周末|[本这下](?:个)?(?:周|星期|月)|月底|月初/.test(text)))return null;
+  if(new Set(dates).size>1)return null;
+  return dates[0];
 }
-export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
+const durationNumber='[0-9]+|[零一二三四五六七八九十两]+';
+const amount='('+durationNumber+')';
+const hourTerm='\\s*(?:个\\s*)?小时';
+const minuteTerm='\\s*分(?:钟)?';
+const durationWords=new RegExp(amount+'\\.5'+hourTerm+'|'+amount+'\\s*(?:个\\s*)?半\\s*小时|'
+  +amount+hourTerm+'\\s*半|'+amount+hourTerm+'\\s*'+amount+minuteTerm+'|半'+hourTerm+'|'
+  +amount+hourTerm+'|'+amount+minuteTerm,'g');
+function questionDuration(text) {
+  const hits=[...text.matchAll(durationWords)];
+  if(!hits.length)return /小时|钟头|分钟|刻钟|半天|时长|[0-9]秒/.test(text)?null:undefined;
+  if(hits.length!==1)return null;
+  const [token,decimal,halfBefore,halfAfter,hours,minutes,hourOnly,minuteOnly]=hits[0];
+  const index=hits[0].index, before=text.slice(0,index), after=text.slice(index+token.length);
+  if(/(?:[\d.\-–~～至到]|不超过|至少|最多|不到|超过)$/.test(before.trimEnd())||/^(?:[\d.\-–~～至到]|半|多|后|之后|钟头|秒)/.test(after.trimStart())
+    ||/小时|钟头|分钟|刻钟|半天|[0-9]秒/.test(before+after))return null;
+  if(decimal||halfBefore||halfAfter)return cnNumber(decimal||halfBefore||halfAfter)*60+30;
+  if(hours)return cnNumber(minutes)<60?cnNumber(hours)*60+cnNumber(minutes):null;
+  if(hourOnly)return cnNumber(hourOnly)*60;
+  return minuteOnly?cnNumber(minuteOnly):30;
+}
+export function parseStudioQuestion(text,today,defaults={}) {
+  text=text.normalize('NFKC');
+  const date=questionDate(text,today);
+  const band=/下午/.test(text)?'afternoon':/上午|早上|明早|今早/.test(text)?'morning':/晚上|晚间|今晚|明晚|昨晚/.test(text)?'evening':null;
+  const duration=questionDuration(text);
+  return {date:date===undefined?defaults.date:date,band:band||defaults.band||'any',
+    duration:duration===undefined?defaults.duration:duration};
+}
+const queryScope=({date,duration})=>date+' · '+duration+' 分钟 · 北京时间';
+export function bindStudioPanel({getDate=()=>isoDay.format(new Date()),getToday=()=>isoDay.format(new Date())}={}) {
   const panel=document.getElementById('studio-panel'), form=panel.querySelector('form');
   const input=form.elements.question, submit=form.querySelector('button');
   input.addEventListener('keydown',event=>{
@@ -32,7 +75,7 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
   });
   const log=panel.querySelector('.studio-thread'), status=panel.querySelector('.studio-status');
   const options=panel.querySelector('.studio-options'), jump=document.getElementById('studio-jump');
-  const feed=panel.querySelector('.studio-feed');
+  const transcript=panel.querySelector('.studio-transcript');
   for(const example of panel.querySelectorAll('.studio-example')){
     example.addEventListener('click',()=>{
       input.value=example.dataset.example;
@@ -40,42 +83,53 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
     });
   }
   jump?.addEventListener('click',()=>{
-    panel.scrollIntoView?.({block:'nearest'});
-    if(!panel.querySelector('.studio-discovery').hidden)input.focus();
-    else panel.querySelector('h2').focus();
+    const target=panel.querySelector('.studio-discovery:not([hidden]) .studio-result-title')||
+      (!panel.querySelector('.studio-discovery').hidden?input:panel.querySelector('h2'));
+    target.focus();
   });
-  let context={},epoch=0,controller;
-  const wipeEstimate=()=>{epoch++;controller?.abort();context={};log.replaceChildren();options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;};
+  let context={},lastBoardDate,epoch=0,controller;
+  const wipeEstimate=()=>{
+    epoch++;controller?.abort();context={};lastBoardDate=undefined;
+    log.replaceChildren();transcript.hidden=true;transcript.open=false;
+    options.replaceChildren();status.textContent='';input.value='';submit.disabled=false;
+  };
   const handoff=bindHandoff(panel,wipeEstimate);
-  const follow=()=>{if(feed)feed.scrollTop=feed.scrollHeight;};
   const append=(text,who)=>{
     const p=node('p',text);if(who==='user')p.className='studio-user';
-    log.append(p);while(log.children.length>10)log.firstChild.remove();follow();
+    log.append(p);while(log.children.length>10)log.firstChild.remove();
+    transcript.hidden=false;transcript.open=true;
+    log.scrollTop=log.scrollHeight;
   };
   const clear=wipeEstimate;
-  const showLatestOptions=()=>{
-    if(feed)feed.scrollTop+=Math.max(0,options.getBoundingClientRect().bottom-feed.getBoundingClientRect().bottom+6);
-  };
+  function revealResults(focus,card){
+    transcript.open=false;
+    const active=document.activeElement;
+    // Maintain focus if the visitor moved away while waiting for the lookup.
+    if(active!==document.body&&!form.contains(active))return;
+    focus.focus({preventScroll:true});
+    card.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+  }
   function resultButton(label){
     const button=node('button',label);button.type='button';button.className='secondary-button';return button;
   }
   function showAlternatives(searched){
     const card=node('section');card.className='studio-slot studio-slot-empty';
-    card.append(node('strong','这段时间放不下'),node('p','拍摄和拍后缓冲都要留出时间。'));
+    const title=node('strong','这段时间放不下');title.tabIndex=-1;
+    card.append(title,node('p',queryScope(searched)),node('p','拍摄和拍后缓冲都要留出时间。'));
     const actions=node('div');actions.className='studio-retry-actions';
     const date=resultButton('换一天'), shorter=resultButton('缩短时长');
     const editor=node('form');editor.className='studio-retry';editor.hidden=true;
     const label=node('label'),caption=node('span'),field=node('input'),retry=node('button','重新查询');
     field.required=true;label.append(caption,field);retry.type='submit';editor.append(label,retry);
-    const end=days(getDate(),31);
+    const today=getToday(),end=days(today,31);
     let changeDay=true;
     function edit(day){
       changeDay=day;
       caption.textContent=day?'改查哪天（北京时间）':'拍摄时长（分钟）';
       field.type=day?'date':'number';
-      field.min=day?getDate():'5';field.max=day?end:String(searched.duration-1);
+      field.min=day?today:'5';field.max=day?end:String(searched.duration-1);
       field.value=day?(searched.date<end?days(searched.date,1):days(searched.date,-1)):String(Math.max(5,searched.duration-15));
-      editor.hidden=false;showLatestOptions();field.focus({preventScroll:true});
+      editor.hidden=false;field.focus();
     }
     date.addEventListener('click',()=>edit(true));
     shorter.addEventListener('click',()=>edit(false));
@@ -89,10 +143,11 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
     });
     actions.append(date);
     if(searched.duration>5)actions.append(shorter);
-    card.append(actions,editor);options.append(card);showLatestOptions();
+    card.append(actions,editor);options.append(card);revealResults(title,card);
   }
   function renderSlots(result,searched){
-    const sectionTitle=node('p','可申请时段 · 北京时间');sectionTitle.className='studio-result-title';
+    const sectionTitle=node('div');sectionTitle.className='studio-result-title';sectionTitle.tabIndex=-1;
+    sectionTitle.append(node('h3','可申请时段'),node('p',queryScope(searched)));
     options.append(sectionTitle);
     for(const item of result.options){
       const from=new Date(item.start),to=new Date(item.end);
@@ -101,24 +156,32 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date())}={}) {
       const title=node('strong',range);title.className='studio-slot-time';
       const note=node('p','已留 '+result.bufferMinutes+' 分钟拍后缓冲 · 尚未占位');note.className='studio-slot-note';
       const apply=resultButton('用这个时段申请');apply.classList.add('studio-slot-apply');
+      if(options.childElementCount===1){apply.classList.remove('secondary-button');apply.classList.add('primary');}
       apply.setAttribute('aria-label','用这个时段申请：'+range+'（北京时间）');
-      apply.addEventListener('click',()=>handoff.apply(item,searched.duration));
+      apply.addEventListener('click',()=>handoff.apply(item,searched.duration,apply));
       card.append(title,note,apply);options.append(card);
     }
-    showLatestOptions();
+    revealResults(sectionTitle,options.querySelector('.studio-slot'));
   }
   form.addEventListener('submit',async ev=>{
     ev.preventDefault();
     const text=input.value.trim();if(!text||submit.disabled)return;
-    input.value='';append(text,'user');options.replaceChildren();status.textContent='';
+    input.value='';options.replaceChildren();append(text,'user');status.textContent='';
     if(/今[天日]拍什么|现在拍到哪|几点开拍/.test(text)&&!/插单|空档|能不能|放得下/.test(text)){
       append('排期和进度直接看旁边日历。想看一组拍摄能不能插进去，可以告诉我日期和需要多久。');return;
     }
     if(/改期|提前|推迟|延后/.test(text)){
       append('要核对改期影响，先在日历里点开那一场，再用「看改期影响」。不会修改排期。');return;
     }
-    context=parseStudioQuestion(text,isoDay.format(new Date()),{date:getDate(),...context});
-    if(!context.duration){append('大概需要拍多久？比如「45 分钟」。');input.focus();return;}
+    const selectedDate=getDate(), today=getToday();
+    const defaults=lastBoardDate===selectedDate?{date:selectedDate,...context}:{date:selectedDate,duration:context.duration};
+    lastBoardDate=selectedDate;
+    context=parseStudioQuestion(text,today,defaults);
+    if(context.date===null){append('没确定你要查哪一天。请给一个日期，比如「'+selectedDate+'」。');input.focus();return;}
+    if(context.duration===null||Number.isNaN(context.duration)){
+      context.duration=undefined;append('没确定需要多久。请告诉我一个时长，比如「90 分钟」。');input.focus();return;
+    }
+    if(context.duration===undefined){append('大概需要拍多久？比如「45 分钟」。');input.focus();return;}
     if(context.duration<5||context.duration>480){append('可以查 5 到 480 分钟的拍摄。请再告诉我需要多久。');context.duration=undefined;input.focus();return;}
     controller?.abort();controller=new AbortController();const gen=++epoch;
     submit.disabled=true;status.textContent='正在核对时间和拍后缓冲…';
@@ -331,22 +394,28 @@ function bindHandoff(panel,wipeEstimate) {
   }
   draft.elements.kind.addEventListener('change',syncDraftHint);
   draft.elements.time.addEventListener('input',syncDraftTime);
-  function openDraft(slot,duration){
+  let originAction=null;
+  function openDraft(slot,duration,origin){
     if(posting)return;
+    if(origin!==undefined)originAction=origin;
+    cancel.textContent=originAction?.classList.contains('studio-slot-apply')?'返回可申请时段':'取消填写';
     show('draft');draftStatus.textContent='';
     if(slot){
       draft.reset();
       draft.elements.time.value=new Date(Date.parse(slot.start)+8*3600000).toISOString().slice(0,16);
       draft.elements.duration.value=duration;
     }
-    syncDraftHint();syncDraftTime();draft.elements.kind.focus();
+    syncDraftHint();syncDraftTime();draft.querySelector('h3').focus();
   }
-  open.addEventListener('click',()=>openDraft());
-  other.addEventListener('click',()=>{draft.reset();openDraft();});
+  open.addEventListener('click',()=>openDraft(null,null,open));
+  other.addEventListener('click',()=>{draft.reset();openDraft(null,null,null);});
   cancel.addEventListener('click',()=>{
     draft.reset();pending=null;
-    if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
+    if(originAction?.isConnected&&originAction.classList.contains('studio-slot-apply')){
+      show('discover');originAction.focus();
+    }else if(confirmedId){viewId=confirmedId;track({state:'loading'},true);void lookupOriginal();}
     else{show('discover');open.focus();}
+    originAction=null;
   });
   draft.addEventListener('submit',async e=>{
     e.preventDefault();
@@ -372,6 +441,7 @@ function bindHandoff(panel,wipeEstimate) {
     summary.textContent='确认后只把申请交给工作室。排期不会在这里改动。';
     submit.hidden=true;verify.hidden=true;
     draftStatus.textContent='正在检查同事身份…';
+    confirmTitle.focus();
     try{
       const result=await call('colleague');
       if(current!==pending||mode!=='confirm'||!enabled)return;
@@ -429,8 +499,8 @@ function bindHandoff(panel,wipeEstimate) {
   panel.ownerDocument.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&mode==='tracking'&&pollable.has(lastState)&&remaining>0){remaining--;void lookupOriginal();}
   });
-  return {apply(item,duration){
-    if(enabled&&mode==='discover')openDraft(item,duration);
+  return {apply(item,duration,origin){
+    if(enabled&&mode==='discover')openDraft(item,duration,origin);
   },enable(on){
     wrap.hidden=!on;
     if(enabled===on)return;enabled=on;generation++;

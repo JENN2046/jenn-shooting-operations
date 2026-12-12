@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>拍摄排班</title>
   <link rel="stylesheet" href="/app.css?v=ui-20260922">
-  <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-fit1">
-  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r7-composer">
+  <link rel="stylesheet" href="/board-visitor.css?v=board-visitor-v24-booking9">
+  <link rel="stylesheet" href="/studio-coordination.css?v=studio-r9-workbench">
 </head>
 <body>
   <a class="skip-link" href="#main">跳至内容</a>
@@ -44,6 +44,14 @@
             <button class="secondary-button studio-history-open" type="button" hidden>我的申请</button>
           </header>
           <div class="studio-discovery">
+            <p class="studio-status" role="status"></p>
+            <div class="studio-feed">
+              <div class="studio-options" role="region" aria-label="时段查询结果" aria-live="polite"></div>
+              <details class="studio-transcript" hidden>
+                <summary>查询记录</summary>
+                <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
+              </details>
+            </div>
             <form class="studio-ask">
               <textarea name="question" aria-label="问看板娘" aria-describedby="studio-input-hint" rows="3" placeholder="哪天想拍？需要多久？" maxlength="160" required></textarea>
               <div class="studio-ask-tools">
@@ -59,11 +67,6 @@
               <p class="studio-composer-note">查询不占位。</p>
               <button class="secondary-button studio-new" type="button" hidden>申请插单或改期</button>
             </div>
-            <p class="studio-status" role="status"></p>
-            <div class="studio-feed">
-              <div class="studio-thread" role="log" aria-label="本窗口的对话" aria-live="polite"></div>
-              <div class="studio-options" role="region" aria-label="时段查询结果" aria-live="polite"></div>
-            </div>
           </div>
           <section class="studio-handoff" hidden>
             <section class="studio-history" aria-labelledby="studio-history-title" hidden>
@@ -75,7 +78,7 @@
             </section>
             <form class="studio-draft" hidden>
               <header class="studio-form-head">
-                <p class="studio-step">第 1 步 · 填写</p><h3>你想怎么安排？</h3>
+                <p class="studio-step">第 1 步 · 填写</p><h3 tabindex="-1">填写协调申请</h3>
                 <p class="studio-form-note">这是协调申请，不是直接预订。</p>
               </header>
               <div class="studio-form-choice">
@@ -132,7 +135,11 @@
       <p id="revision" class="revision"></p>
     </section>
   </main>
+  <dialog id="month-day-dialog" aria-labelledby="month-day-title">
+    <div class="dialog-heading"><h2 id="month-day-title"></h2><button class="secondary-button" type="button" id="close-month-day" autofocus>关闭</button></div>
+    <div id="month-day-sessions"></div>
+  </dialog>
   <dialog id="session-dialog" class="session-dialog" aria-labelledby="session-dialog-title"><div class="dialog-heading"><h2 id="session-dialog-title">拍摄详情</h2><button class="secondary-button" type="button" id="close-session">关闭</button></div><div id="session-dialog-content"></div></dialog>
-  <script type="module" src="/board.js?v=board-calendar-fit6"></script>
+  <script type="module" src="/board.js?v=board-calendar-booking9"></script>
 </body>
 </html>

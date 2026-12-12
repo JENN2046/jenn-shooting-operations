@@ -49,12 +49,12 @@
 #management-shell[data-authenticated=true] #management-toolbar #view-switch{background:none;backdrop-filter:none;border:0;margin:0;padding:0;flex:1}
 #management-toolbar #identity,#management-toolbar #auto-sync-state{display:none}
 #workspace-controls{margin:0 0 0 auto;position:relative}
-#workspace-controls>summary{cursor:pointer;white-space:nowrap;min-height:40px;align-content:center}
+#workspace-controls>summary{cursor:pointer;white-space:nowrap;min-height:44px;padding-inline:10px;align-content:center}
 #workspace-controls[open]>div{position:absolute;right:0;z-index:12;min-width:185px;background:#171717;padding:8px;border:1px solid #606060;display:grid;gap:6px}
 html[data-jso-surface=moon] #management-shell[data-authenticated=true]{--jso-graphite:#191c22;--jso-line:#495262;--jso-glass:rgba(29,34,44,.83)}
 html[data-jso-surface=moon] #daily-panel .daily-hero::before{background:linear-gradient(90deg,#121823f0,transparent)}
 
-/* Mobile bottom bar A/B. No JS means the original navigation stays intact. */
+/* Mobile navigation lens A/B. No JS means the original links stay intact. */
 .jso-mobile-lens,.jso-mobile-filter{display:none}
 .jso-mobile-filter{display:block;position:absolute;pointer-events:none}
 @media(max-width:720px){
@@ -191,3 +191,21 @@ body:has(#management-shell[data-authenticated="true"]) :is(#daily-summary,#daily
 body>#daily-summary .daily-stat span{font-size:clamp(11.5px,1.2vw,15px)}
 body>#daily-summary .daily-stat strong{letter-spacing:0}
 @media(max-width:420px){body>#daily-summary[data-has-blocked="true"] .daily-stat span{font-size:11px}}
+
+/* Keep the mobile workbench navigation in flow. A fixed child of the frosted
+   toolbar is positioned against it, not the viewport, and can cover More. */
+@media(max-width:720px){
+ #management-shell[data-authenticated=true] #management-toolbar:has(>#workspace-controls){
+  flex-direction:column;align-items:stretch;gap:2px;padding-block:5px;
+ }
+ #management-shell[data-authenticated=true] #management-toolbar:has(>#workspace-controls) #view-switch{
+  align-self:stretch;position:relative;inset:auto;z-index:auto;flex:none;gap:2px;box-shadow:none;
+ }
+ #management-shell[data-authenticated=true]:has(#management-toolbar>#workspace-controls),
+ .shooting-review #management-shell[data-authenticated=true]{padding-bottom:24px}
+ #management-shell[data-authenticated=true] #management-toolbar>#workspace-controls{align-self:flex-end}
+}
+/* On the no-session workbench let operational information lead the layout. */
+#daily-panel .daily-lead:has(#daily-next):not(:has(.daily-card-name))::after{
+ height:clamp(52px,9vw,116px);background-position:center 42%;opacity:.75;
+}

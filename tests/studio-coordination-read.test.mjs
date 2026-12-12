@@ -18,6 +18,27 @@ test('short questions keep the selected day and collect only missing duration',(
  assert.equal(parseStudioQuestion('半小时','2026-10-11',first).duration,30);
 });
 
+test('board date is only a fallback; explicit dates and supported durations win',()=>{
+ const today='2026-10-12',defaults={date:'2026-10-16',duration:60};
+ assert.deepEqual(parseStudioQuestion('45 分钟能拍吗？',today,defaults),{date:'2026-10-16',band:'any',duration:45});
+ assert.equal(parseStudioQuestion('明天',today,defaults).date,'2026-10-13');
+ assert.deepEqual(parseStudioQuestion('明晚一小时半',today,defaults),{date:'2026-10-13',band:'evening',duration:90});
+ assert.equal(parseStudioQuestion('下星期五',today,defaults).date,'2026-10-23');
+ for(const explicit of ['2026-10-14','2026/10/14','2026年10月14日','10月14号','周三']){
+  assert.deepEqual(parseStudioQuestion(explicit+' 上午一个半小时能拍吗？',today,defaults),
+    {date:'2026-10-14',band:'morning',duration:90},explicit);
+ }
+ for(const phrase of ['一个半小时','一小时半','1.5 小时','1小时30分钟','1个半小时','一个小时三十分钟']){
+  assert.equal(parseStudioQuestion(phrase,today,defaults).duration,90,phrase);
+ }
+ for(const phrase of ['30–45 分钟','1.25 小时','一刻钟','半天','1小时15秒','一小时或一小时半','最多一个小时']){
+  assert.equal(parseStudioQuestion(phrase,today,defaults).duration,null,phrase);
+ }
+ for(const phrase of ['2026-02-31','下周末','下周','月底','周四或周五','三天后','16号']){
+  assert.equal(parseStudioQuestion(phrase,today,defaults).date,null,phrase);
+ }
+});
+
 test('read-only Board Agent checks real buffers, scopes shift impact, and changes no schedule or receipt',async()=>{
  const fixture=await publicFixture(); const server=fixture.server.server;
  const store=fixture.server.store, db=store.db;

@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-calendar-fit6';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-calendar-booking9';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const today=()=>protocolVersion===3?new Date(beijingParts(new Date()).date+'T12:00:00'):new Date();
@@ -28,9 +28,9 @@ async function setStudioEnabled(enabled,epoch,submission){
   studioEnabled=enabled;
   document.body.toggleAttribute('data-studio-panel',enabled);
   if(enabled&&!studio){
-    const module=await import('./studio-coordination.js?v=studio-r7-composer');
+    const module=await import('./studio-coordination.js?v=studio-r9-workbench');
     if(epoch!==authEpoch)return;
-    studio=module.bindStudioPanel({getDate:()=>beijingParts(new Date()).date});
+    studio=module.bindStudioPanel({getDate:()=>dateKey(anchorDate),getToday:()=>beijingParts(new Date()).date});
     studioImpact=module.addStudioImpact;
     window.addEventListener('jso-session-changed',event=>{
       if(!event.detail?.authenticated){
@@ -67,8 +67,10 @@ function maps(snapshot) {
   return { taskById, sessionsByDate };
 }
 
+const publicLabel = value => value === '产品3D主图' ? '3D图' : value;
+
 function taskType(task) {
-  if(protocolVersion===3)return task.kind==='静物'?'静物 / '+task.shootingSubtype:task.shootingSubtype==='细节'?'历史细节（未细分）':task.shootingSubtype;
+  if(protocolVersion===3)return task.kind==='静物'?'静物 / '+(publicBoard?publicLabel(task.shootingSubtype):task.shootingSubtype):task.shootingSubtype==='细节'?'历史细节（未细分）':task.shootingSubtype;
   return [task.request?.productionType || '未分类', task.request?.shootingSubtype || task.kind].filter(Boolean).join(' · ');
 }
 
@@ -137,8 +139,7 @@ function editorialContent(session,tasks,names,state,uid){
   const range=element('span','visitor-card-range',session.start+'–'+session.end);
   const stateText=labelForCard(state);
   when.append(date,range,element('span','status-badge '+state,stateText));
-  const label=element('p','visitor-card-time-label','计划时段 · 北京时间');
-  mast.append(eyebrow,title,when,label);
+  mast.append(eyebrow,title,when);
   body.append(mast);
 
   const refs=[...new Map(tasks.flatMap(t=>t.references||[]).map(ref=>[ref.id,ref])).values()];
@@ -146,17 +147,12 @@ function editorialContent(session,tasks,names,state,uid){
   if(refs.length){
     const cover=element('div','session-cover');cover.setAttribute('role','region');cover.setAttribute('aria-label','拍摄参考图');
     frame=element('div','session-cover-frame');
-    const gallery=referenceGallery(refs,()=>token,publicBoard,{inline:true,ordered:true});
+    const gallery=referenceGallery(refs,()=>token,publicBoard,{inline:true,ordered:true,onPreviewChange:i=>show(i)});
     gallery.id=uid+'-images';
     cover.append(gallery);frame.append(cover);
-    const zoom=element('button','session-hero-zoom');
-    zoom.type='button';zoom.disabled=true;
-    const arrow=element('span','session-hero-zoom-arrow','↗');arrow.setAttribute('aria-hidden','true');
-    zoom.append(element('span','','放大参考图'),arrow);
-    const actions=element('div','session-cover-actions');actions.append(zoom);
     const layout=element('div','visitor-bento');
     const media=element('div','visitor-bento-media');
-    media.append(frame,actions);
+    media.append(frame);
     layout.append(mast,media);
     body.classList.add('visitor-card-with-image');
     body.append(layout);
@@ -171,9 +167,8 @@ function editorialContent(session,tasks,names,state,uid){
     const active=()=>gallery.children[index];
     const refresh=()=>{
       const photo=active()?.querySelector('.reference-zoom img');
-      zoom.disabled=!photo?.naturalWidth;
       // Use only the already loaded reference as a soft matte; the actual photo stays intact.
-      if(!zoom.disabled&&photo.src.startsWith('blob:'))cover.style.setProperty('--cover-matte','url('+JSON.stringify(photo.src)+')');
+      if(photo?.naturalWidth&&photo.src.startsWith('blob:'))cover.style.setProperty('--cover-matte','url('+JSON.stringify(photo.src)+')');
       else cover.style.removeProperty('--cover-matte');
     };
     const motion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -193,7 +188,6 @@ function editorialContent(session,tasks,names,state,uid){
         );
       }
     };
-    zoom.addEventListener('click',()=>active()?.querySelector('.reference-zoom')?.click());
     cover.addEventListener('load',refresh,true);
     cover.addEventListener('error',()=>queueMicrotask(refresh),true);
     if(refs.length>1){
@@ -274,7 +268,7 @@ function sessionDetailContent(session,tasks,floating=false,includeReferences=tru
   const sections = tasks.map(task => {
     const section = element('section', 'detail-task');
     const text=element('div','detail-task-copy');
-    if(!floating||tasks.length>1)text.append(element('h3','',task.name));
+    if(!floating||tasks.length>1)text.append(element('h3','',publicLabel(task.name)));
     text.append(element('p','muted',[taskType(task),task.sku].filter(Boolean).join(' · ')));
     const description = element('dl', 'detail-list');
     const request = task.request;
@@ -321,7 +315,7 @@ function showDetails(session,tasks){
   closeCard();
   if(editorial){
     const wrapper=element('div','reference-three');
-    wrapper.append(editorialContent(session,tasks,tasks.map(t=>t.name).join(' / '),displayState(session,tasks),'session-modal-editorial'));
+    wrapper.append(editorialContent(session,tasks,tasks.map(t=>publicLabel(t.name)).join(' / '),displayState(session,tasks),'session-modal-editorial'));
     target.replaceChildren(wrapper);
   }else target.replaceChildren(...sessionDetailContent(session,tasks));
   if(studioEnabled)studioImpact?.(target,session.id,studioProtectedRequest);
@@ -330,7 +324,7 @@ function showDetails(session,tasks){
 
 function sessionElement(session, taskById, mode = 'week') {
   const tasks = session.ids.map(id => taskById.get(id)).filter(Boolean);
-  const names = session.ids.map(id => taskById.get(id)?.name || id).join(' / ');
+  const names = session.ids.map(id => { const name=taskById.get(id)?.name || id; return publicBoard?publicLabel(name):name; }).join(' / ');
   const state = displayState(session, tasks);
   const types = new Set(tasks.map(task => task.request?.productionType));
   const item = element('article', 'session-card ' + mode + '-session ' + (types.has('视频') ? 'video' : 'print') + ' state-' + state);
@@ -350,6 +344,7 @@ function sessionElement(session, taskById, mode = 'week') {
     const title = element('strong', 'session-name', names);
     const type = mode === 'agenda' ? [...new Set(tasks.map(task => task.publicType).filter(Boolean))].join(' / ') : '';
     grid.append(title, badge);
+    if (mode === 'agenda') grid.prepend(element('time', 'ticket-time', session.start + '–' + session.end));
     if (type) grid.append(element('span', 'ticket-type', type));
     summary.append(grid);
   } else summary.append(top, element('strong', 'session-name', names), badge);
@@ -471,6 +466,20 @@ function renderWeek(taskById, sessionsByDate) {
   $('#period-summary').textContent = sessions.length ? '本周 ' + sessions.length + ' 场拍摄' : '本周暂无拍摄安排';
 }
 
+const monthDayDialog = $('#month-day-dialog');
+const monthInlineLimit = 2;
+let monthDialogKey, monthDialogSignature;
+
+function updateMonthDayDialog(key, sessions, taskById) {
+  const signature = JSON.stringify([sessions, sessions.map(session => session.ids.map(id => taskById.get(id)))]);
+  if (monthDialogKey === key && monthDialogSignature === signature) return;
+  monthDialogKey = key;
+  monthDialogSignature = signature;
+  const [, month, day] = key.split('-');
+  $('#month-day-title').textContent = Number(month) + '月' + Number(day) + '日 · ' + sessions.length + ' 场拍摄';
+  $('#month-day-sessions').replaceChildren(...sessions.map(session => sessionElement(session, taskById, 'agenda')));
+}
+
 function renderMonth(taskById, sessionsByDate) {
   $('#calendar-weekdays').hidden = false;
   calendar.className = 'calendar-grid';
@@ -489,7 +498,24 @@ function renderMonth(taskById, sessionsByDate) {
     cell.append(number);
     if (date.getMonth() === month) total += sessions.length;
     const list = element('div', 'month-sessions');
-    list.append(...sessions.map(session => sessionElement(session, taskById, 'month')));
+    const visible = publicBoard ? sessions.slice(0, monthInlineLimit) : sessions;
+    list.append(...visible.map(session => sessionElement(session, taskById, 'month')));
+    if (publicBoard && sessions.length > monthInlineLimit) {
+      const key = dateKey(date);
+      const count = sessions.length - monthInlineLimit;
+      const more = element('button', 'secondary-button month-more', '另 ' + count + ' 场');
+      more.type = 'button';
+      more.dataset.monthMore = key;
+      more.setAttribute('aria-label', key + '：另 ' + count + ' 场，查看当天全部场次');
+      more.setAttribute('aria-haspopup', 'dialog');
+      more.setAttribute('aria-controls', monthDayDialog.id);
+      more.addEventListener('click', () => {
+        closeCard();
+        updateMonthDayDialog(key, sessions, taskById);
+        monthDayDialog.showModal();
+      });
+      list.append(more);
+    }
     cell.append(list);
     if (sessions.length) cell.append(element('span', 'month-count', sessions.length + ' 场'));
     cells.push(cell);
@@ -509,6 +535,11 @@ function renderCalendar() {
   if (viewMode === 'week') renderWeek(taskById, sessionsByDate);
   else renderMonth(taskById, sessionsByDate);
   renderAgenda(taskById, sessionsByDate);
+  if (monthDayDialog.open) {
+    const sessions = sessionsByDate.get(monthDialogKey) || [];
+    if (sessions.length > monthInlineLimit) updateMonthDayDialog(monthDialogKey, sessions, taskById);
+    else monthDayDialog.close();
+  }
 }
 
 function renderPending(snapshot) {
@@ -544,6 +575,7 @@ function renderPending(snapshot) {
 
 function clearBoardReadView(){
   board.hidden=true;currentSnapshot=null;clearReferenceImages();expandedPending.clear();clearInterval(clockTimer);
+  monthDayDialog.close();$('#month-day-sessions').replaceChildren();monthDialogSignature=undefined;
   $('#session-dialog').close();$('#session-dialog-content').replaceChildren();$('#pending').replaceChildren();calendar.replaceChildren();agenda.replaceChildren();
 }
 
@@ -593,7 +625,7 @@ function updateLiveStates() {
       badge.className = 'status-badge ' + state;
       badge.textContent = labelForCard(state);
       badge.title = state === 'live' ? '按排班时间显示，不代表实际开拍确认' : '';
-      const names = session.ids.map(id => taskById.get(id)?.name || id).join(' / ');
+      const names = session.ids.map(id => { const name=taskById.get(id)?.name || id; return publicBoard?publicLabel(name):name; }).join(' / ');
       item.querySelector('.session-summary').setAttribute('aria-label', session.start + '至' + session.end + '，' + names + '，' + labelForCard(state) + '，展开详情');
     });
   });
@@ -611,6 +643,14 @@ $('#previous-period').addEventListener('click', () => movePeriod(-1));
 $('#next-period').addEventListener('click', () => movePeriod(1));
 $('#current-period').addEventListener('click', () => { anchorDate = today(); renderCalendar(); });
 $('#retry').addEventListener('click', loadBoard);
+$('#close-month-day').addEventListener('click', () => monthDayDialog.close());
+monthDayDialog.addEventListener('close', () => {
+  // The board can refresh while the dialog is open, replacing its originating button.
+  if (board.hidden) return;
+  const more = Array.from(calendar.querySelectorAll('[data-month-more]'))
+    .find(button => button.dataset.monthMore === monthDialogKey && button.getClientRects().length);
+  (more || $('#view-month')).focus({ preventScroll: true });
+});
 $('#close-session').addEventListener('click', () => $('#session-dialog').close());
 $('#session-dialog').addEventListener('click', event => {
   const rect = event.currentTarget.getBoundingClientRect();

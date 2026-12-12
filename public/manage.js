@@ -201,7 +201,7 @@ function renderDaily(snapshot){
   if(session.startedAt)details.append(row('p','实际开始 '+local(session.startedAt)+(session.elapsedMinutes!==null?` · 已过 ${session.elapsedMinutes} 分钟`:'')));
   if(session.completedAt)details.append(row('p','实际完成 '+local(session.completedAt)));
   if(title==='下一场'){
-   details.append(row('p',session.orders.map(order=>`${order.shootingSubtype} · ${order.sampleStatus==='arrivedVerified'?'样品已核实':'样品尚未核实'}`).join('；')));
+   details.append(row('p',session.orders.map(order=>`${shootingLabel(order.shootingSubtype)} · ${order.sampleStatus==='arrivedVerified'?'样品已核实':'样品尚未核实'}`).join('；')));
    details.append(row('p',`计划拍摄 ${Math.round((Date.parse(session.plannedEnd)-Date.parse(session.plannedStart))/60000)} 分钟`));
    if(daily.summary.gapToNextMinutes!==null)details.append(row('p',`与当前场的计划间隔 ${daily.summary.gapToNextMinutes} 分钟`));
   }
@@ -249,7 +249,7 @@ function renderDaily(snapshot){
  }
  $('#daily-attention-empty').hidden=attention.length>0;
  $('#daily-ready-title').textContent=`可排但未排订单 · ${visibleReady.length}`;$('#daily-ready').replaceChildren();
- for(const order of visibleReady){const line=row('li','');line.append(row('strong',order.name),row('small',`${order.shootingSubtype} · 样品已核实 · ${order.duration.durationMs/60000} 分钟 · 期望 ${order.desiredDate||'未填'}`),dailyEntry('订单维护','editOrder','request',order.id,snapshot),dailyEntry('时长维护','duration','request',order.id,snapshot),dailyEntry('Proposal','proposal','request',order.id,snapshot));$('#daily-ready').append(line);}
+ for(const order of visibleReady){const line=row('li','');line.append(row('strong',shootingLabel(order.name)),row('small',`${shootingLabel(order.shootingSubtype)} · 样品已核实 · ${order.duration.durationMs/60000} 分钟 · 期望 ${order.desiredDate||'未填'}`),dailyEntry('订单维护','editOrder','request',order.id,snapshot),dailyEntry('时长维护','duration','request',order.id,snapshot),dailyEntry('Proposal','proposal','request',order.id,snapshot));$('#daily-ready').append(line);}
  $('#daily-ready-empty').hidden=daily.readyUnscheduledOrders.length>0;
  $('#daily-sessions').replaceChildren(...daily.todaySessions.map(session=>row('p',`${local(session.plannedStart).slice(11)} — ${local(session.plannedEnd).slice(11)} · ${session.requestNames.join('、')||session.id} · ${dailyStatus[session.runStatus]||'待核对'}`)));
  $('#daily-observed').textContent=`读取于 ${local(daily.observedAt)}。实际开拍与完成只采用已记录的执行事实。`;
@@ -378,7 +378,7 @@ $('#inspect-saved').addEventListener('click',()=>work(async()=>{
  $('#saved-details').textContent=`保存记录：${selected.configVersion}；时区：${c.businessTimeZone}。`+c.resourceCalendars.map(cal=>{
    const rules=cal.rules||[{effectiveFrom:'旧版每周规则',weeklyWindows:cal.weeklyWindows,alternatingSaturday:null}];
    return `资源 ${state.resources.find(r=>r.resource_id===cal.resourceId)?.v1_display_place||cal.resourceId}：`+rules.map(r=>`从 ${r.effectiveFrom} 起，`+[1,2,3,4,5,6,7].map(day=>`${week[day]} ${windows(r.weeklyWindows.filter(w=>w.weekday===day))}`).join('；')+(r.alternatingSaturday?`；周六按隔周规则替代，锚点 ${r.alternatingSaturday.workingAnchorDate}，上班时段 ${windows(r.alternatingSaturday.windows)}`:'')).join('。')+'。日期例外：'+(cal.dateOverrides.map(d=>d.date+' '+(d.status==='closed'?'休息':windows(d.windows))).join('；')||'无');
- }).join('。')+'。基准耗时：'+c.durationFallbackRules.map(r=>`${r.productionType||'全部类型'}/${r.shootingSubtype||'全部子类型'} ${r.durationMs/60000}分钟`).join('、')+'。拍后缓冲：'+c.bufferRules.map(r=>`${r.productionType||'全部类型'}/${r.shootingSubtype||'全部子类型'} ${r.bufferAfterMinutes}分钟`).join('、');
+ }).join('。')+'。基准耗时：'+c.durationFallbackRules.map(r=>`${r.productionType||'全部类型'}/${shootingLabel(r.shootingSubtype)||'全部子类型'} ${r.durationMs/60000}分钟`).join('、')+'。拍后缓冲：'+c.bufferRules.map(r=>`${r.productionType||'全部类型'}/${shootingLabel(r.shootingSubtype)||'全部子类型'} ${r.bufferAfterMinutes}分钟`).join('、');
  $('#saved-record').textContent=JSON.stringify(c,null,2);
  $('#saved-conflicts').replaceChildren(...(checked.impact.conflicts||[]).map(c=>row('li',`冲突场次：${c.scheduleItemId}`)));if(!checked.impact.ok)$('#saved-conflicts').append(row('li',messages[checked.impact.code]||checked.impact.code));
  published=checked.impact.ok?selected.configVersion:null;publishedBinding={expectedProjectionRevision:checked.expectedProjectionRevision,baseConfigDigest:checked.baseConfigDigest};$('#activate').dataset.locked=published?'':'yes';$('#saved-preview').hidden=false;
@@ -516,6 +516,7 @@ $('#dynamic-form').addEventListener('submit',e=>{e.preventDefault();work(async()
 const dynamicReason=code=>({PREDECESSOR_ORDER_CONFLICT:'不能越过原先前序场次，必须保持顺序。',FORECAST_OUTSIDE_DEFAULT_WINDOW:'现场估计越出默认工作窗口：请确认现场处理；不会据此批准加班。',ANCHOR_OUTSIDE_WORK_WINDOW:'本场无法完整落在工作时段内（含缓冲）。',NO_ROOM_TODAY:'当天无法容纳，未自动跨天或取消。',FIXED_SUCCESSOR_CONFLICT:'与已开始、锁定或其他不可移动后续安排冲突。',ANCHOR_FIXED_CONFLICT:'与固定占用冲突。',OTHER_RUN_END_UNKNOWN:'其他正在执行场次的结束时间未知。',UNKNOWN_OCCUPANCY:'占用信息不完整，不能确认。'}[code]||code);
 $('#dynamic-confirm').addEventListener('click',()=>work(async()=>{if(!dayPreview?.preview.canApply)throw new Error('请先完成可行的预览。');await mutation('/api/v3/business/day-adjustment/apply',{operationId:newId('DAY'),input:dayPreview.preview.input,previewDigest:dayPreview.previewDigest});await refresh();say('整批调整已保存；实际事实未改写，未发送外部通知。');}));
 
+function shootingLabel(value){return value==='产品3D主图'?'3D图':value;}
 function durationFields(config){return [['duration-detail','细节'],['duration-model','模特'],['duration-scene','场景'],...(config.schemaVersion===3?[['duration-main3d','产品3D主图'],['duration-still-detail','细节图'],['duration-function','功能图']]:[])];}
 let draftOperationId=newId('ORDER'),referenceFiles=[],referenceUploads=new Map();
 function resetOrderDraft(){draftOperationId=newId('ORDER');referenceFiles=[];referenceUploads.clear();$('#reference-files').value='';$('#reference-selection').replaceChildren();}
@@ -559,7 +560,7 @@ function syncOrderTask(){
  const panel=$('#order-panel');panel.dataset.orderTask=expanded?'open':'';
  $('#order-back').hidden=!expanded;$('#order-resume').hidden=!mode||expanded;
  $('#order-resume').textContent='返回'+(order?.name?'「'+order.name+'」':'当前订单');
- $('#order-worktitle').textContent=mode==='new'?'登记订单':order?.name||'订单处理';
+ $('#order-worktitle').textContent=mode==='new'?'登记订单':shootingLabel(order?.name)||'订单处理';
  $('#order-editor').hidden=!['edit','sample','new'].includes(mode);
  $('#duration-editor').hidden=mode!=='duration';
  for(const form of $('#requests').children)form.hidden=mode!=='duration'||form.dataset.requestId!==id;
@@ -598,8 +599,8 @@ function renderOrderPanel(){
   lane.append(row('h3',label+' · '+rows.length));
   for(const r of rows){
    const line=row('div','');line.className='order-row';line.dataset.orderId=r.id;
-   const subtype=r.shootingSubtype==='细节'?'历史细节（未细分）':r.shootingSubtype;
-   const heading=row('div','');heading.className='order-row-title';heading.append(row('strong',r.name),row('small',subtype+' · 期望 '+(r.submission.desiredDate||'未填')));
+   const subtype=r.shootingSubtype==='细节'?'历史细节（未细分）':shootingLabel(r.shootingSubtype);
+   const heading=row('div','');heading.className='order-row-title';heading.append(row('strong',shootingLabel(r.name)),row('small',subtype+' · 期望 '+(r.submission.desiredDate||'未填')));
    const facts=row('div','');facts.className='order-row-facts';facts.append(row('span',({arrivedVerified:'样品已核实',inTransit:'样品运输中',unavailable:'样品不可用'})[r.submission.sampleStatus]||'样品待核实'));
    if(orderMissing(r.id))facts.append(row('small','需填写拍摄时长'));
    const actions=row('div','');actions.className='order-row-actions';line.append(heading,facts,actions);

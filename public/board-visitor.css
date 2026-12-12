@@ -797,7 +797,7 @@ body[data-public-board] .reference-three .visitor-card :is(.session-hero-mast,.v
 }
 
 
-/* Visitor calendar tickets: no visible time or status text; full labels remain on the button. */
+/* Compact calendar tickets keep full labels on the button; agenda tickets also show the time. */
 body[data-public-board] .session-ticket::before{display:none}
 body[data-public-board] .session-ticket .session-summary{
  display:block;padding:0;overflow:hidden;container-type:inline-size;
@@ -931,14 +931,14 @@ body[data-public-board] .calendar-controls button{min-height:44px;white-space:no
  body[data-public-board] .calendar-controls #current-period{padding-inline:11px}
 }
 
-/* Keep seven readable columns: ~68px for time plus ~116px per day.
+/* Keep seven readable columns: ~68px for time plus ~98px per day at the compact boundary.
    The parent and calendar are separate containers so the side panel cannot squeeze the grid. */
 body[data-public-board] .board-shell{container:board-shell / inline-size}
 body[data-public-board] .calendar-area{container:board-calendar / inline-size}
 @container board-shell (width < 1212px){
  body[data-public-board] .board-heading{max-width:none}
 }
-@container board-calendar (width < 880px){
+@container board-calendar (width < 760px){
  body[data-public-board] .week-calendar{
   grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto;padding:6px;
  }
@@ -969,4 +969,127 @@ body[data-public-board] .calendar-area{container:board-calendar / inline-size}
  }
  body[data-public-board] .month-sessions{display:none}
  body[data-public-board] .month-count{display:block;color:var(--muted);font-size:10px;line-height:1.2}
+}
+
+
+/* One page title; the top bar retains a quiet link to the workbench landing page. */
+body[data-public-board] .brand>strong{display:none}
+body[data-public-board] .brand>span{display:inline;font-size:15px;font-weight:600}
+
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+ grid-template-columns:auto minmax(0,1fr) auto;
+ grid-template-areas:"time title state";
+ align-content:center;column-gap:12px;row-gap:2px;
+ padding:8px 12px;text-align:start;
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid:has(.ticket-type){
+ grid-template-areas:"time title state" "time type state";
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .ticket-time{
+ grid-area:time;color:#59493f;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary :is(.session-name,.ticket-type){
+ text-align:start;white-space:normal;overflow-wrap:anywhere;
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .status-badge{
+ display:inline-flex;grid-area:state;font-size:11px;line-height:1.3;white-space:nowrap;
+}
+body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid::after{content:none}
+@container (width < 316px){
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid{
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"time state" "title title";
+ }
+ body[data-public-board] .agenda-session.session-card.session-ticket .session-summary .session-ticket-grid:has(.ticket-type){
+  grid-template-areas:"time state" "title title" "type type";
+ }
+}
+body[data-public-board] .month-more{
+ min-height:44px;width:100%;margin-top:4px;padding:6px 4px;
+ color:#59493f;background:transparent;border-color:transparent;font-size:12px;
+}
+body[data-public-board] .month-more:hover{background:var(--board-control)}
+body[data-public-board] .month-more:focus-visible{outline:2px solid var(--board-focus);outline-offset:2px}
+body[data-public-board] #month-day-dialog{
+ background:var(--board-paper);border-color:var(--line);padding:clamp(14px,3vw,24px);
+}
+body[data-public-board] #month-day-dialog::backdrop{background:#392a2280}
+body[data-public-board] #month-day-dialog .dialog-heading{margin:0 0 12px}
+body[data-public-board] #month-day-title{font-size:clamp(16px,2vw,21px)}
+body[data-public-board] #close-month-day{min-height:44px;flex:none}
+body[data-public-board] #month-day-sessions{display:grid;gap:8px}
+
+/* Match the card gallery: horizontal paging without taking over vertical scroll. */
+body[data-public-board] .reference-lightbox:has(.reference-lightbox-nav) img{
+ touch-action:pan-y pinch-zoom;
+}
+body[data-public-board] .reference-lightbox-nav{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;margin-block-start:10px;
+}
+body[data-public-board] .reference-lightbox-nav button{
+ min-block-size:44px;padding:6px 12px;
+}
+
+/* Keep the full image and fixed controls, without the paper frame. */
+body[data-public-board] .reference-lightbox-adaptive[open]{
+ box-sizing:border-box;position:fixed;inset:0;margin:auto;display:grid;
+ grid-template-rows:minmax(0,1fr);width:min(100%,1040px);max-width:100%;
+ block-size:min(96dvh,900px);max-height:none;padding:0;border:0;border-radius:0;
+ overflow:hidden;background:#141414;color:#fff;box-shadow:none;
+}
+body[data-public-board] .reference-lightbox-adaptive::backdrop{background:#000d}
+body[data-public-board] .reference-lightbox-bar{
+ position:absolute;z-index:1;inset:0 0 auto;pointer-events:none;
+ display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 8px;
+ gap:6px;color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000;
+}
+body[data-public-board] .reference-lightbox-bar>a{
+ grid-area:1/1;justify-self:start;color:inherit;font-size:13px;
+ min-block-size:44px;display:inline-flex;align-items:center;
+ pointer-events:auto;padding-inline:10px;background:transparent;
+}
+body[data-public-board] .reference-lightbox-count{
+ grid-area:1/2;font-size:13px;font-variant-numeric:tabular-nums;color:#efefef;
+ padding:4px 8px;
+}
+body[data-public-board] .reference-lightbox-bar>button{
+ grid-area:1/3;justify-self:end;min-inline-size:44px;min-block-size:44px;
+ padding:0;border:0;background:transparent;color:inherit;font-size:28px;
+ text-shadow:inherit;box-shadow:none;pointer-events:auto;
+}
+body[data-public-board] .reference-lightbox-media{
+ min-inline-size:0;min-block-size:0;overflow:hidden;
+ touch-action:pan-y pinch-zoom;
+}
+body[data-public-board] .reference-lightbox-adaptive .reference-lightbox-media img{
+ width:100%;height:100%;max-height:none;margin:0;object-fit:contain;
+}
+body[data-public-board] .reference-lightbox-media.is-long{
+ overflow:auto;overscroll-behavior:contain;
+}
+body[data-public-board] .reference-lightbox-adaptive .reference-lightbox-media.is-long img{
+ width:min(100%,var(--reference-native-width));height:auto;margin-inline:auto;
+}
+body[data-public-board] .reference-lightbox-adaptive .reference-lightbox-nav{
+ position:absolute;inset:50% 12px auto;pointer-events:none;margin:0;
+}
+body[data-public-board] .reference-lightbox-adaptive .reference-lightbox-nav button{
+ pointer-events:auto;background:transparent;border-color:transparent;color:#fff;
+ text-shadow:0 1px 2px #000,0 0 4px #000;box-shadow:none;
+}
+@media(max-width:700px),(pointer:coarse){
+ body[data-public-board] .reference-lightbox-adaptive[open]{width:100%;block-size:100dvh}
+ /* Retain keyboard/assistive navigation without a visible mobile button row. */
+ body[data-public-board] .reference-lightbox-adaptive .reference-lightbox-nav:not(:focus-within){
+  inset:auto;inline-size:1px;block-size:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;
+ }
+}
+
+
+/* Calendar and booking share the same breathing room, not the same card treatment. */
+body[data-public-board] .board-heading { row-gap:8px; margin-bottom:16px; }
+body[data-public-board] .calendar-title { line-height:1.35; }
+@container board-calendar (width <= 760px) {
+ body[data-public-board] .day-agenda { margin-block:16px; }
+ body[data-public-board] .day-agenda .section-title { margin-bottom:8px; }
 }

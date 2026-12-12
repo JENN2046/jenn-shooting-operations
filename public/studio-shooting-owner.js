@@ -2,6 +2,36 @@ import {browserSession} from '/browser-session.js';
 const base='/api/v3/business/shooting-intake', area=document.querySelector('#items'), status=document.querySelector('#review-status');
 let busy=false, cursors=[null], nextCursor=null, refreshId=0;
 const previous=document.querySelector('#review-previous'), nextPage=document.querySelector('#review-next');
+const queue=document.querySelector('#review-queue');
+// These are view groups for the current cursor, not new business states.
+const queueStages=[
+  ['approval','待审核'],['schedule','待排期'],['delivery','待登记交付'],['records','其他记录']
+];
+function queueStage(item,latest){
+  if(item.state==='received'||item.state==='review_required')return 'approval';
+  if(item.state==='approved'&&item.orderId)return 'schedule';
+  // Confirmed scheduling is not confirmation of completed photography or ready files.
+  if(item.state==='shooting_completed'&&Array.isArray(item.deliveries)
+    &&item.request.variants.some(({color})=>!latest.has(color)))return 'delivery';
+  return 'records';
+}
+function renderQueue(groups){
+  const nav=document.createDocumentFragment(),sections=document.createDocumentFragment();
+  nav.append(node('span','本页处理'));
+  for(const [stage,label] of queueStages){
+    const cards=groups.get(stage);
+    if(!cards.length)continue;
+    const title=node('h2',label), section=document.createElement('div'), list=document.createElement('div');
+    title.id='review-stage-'+stage;title.tabIndex=-1;
+    section.className='review-stage';section.setAttribute('role','group');section.setAttribute('aria-labelledby',title.id);
+    list.className='review-stage-items';list.append(...cards);
+    const link=node('a',label+' · '+cards.length);
+    link.href='#'+title.id;link.className='review-queue-link';
+    nav.append(link);section.append(title,list);sections.append(section);
+  }
+  queue.hidden=!sections.childElementCount;queue.replaceChildren(nav);
+  return sections;
+}
 const states={received:'待审核',approved:'已登记，待排期',scheduled:'已排期',shooting_completed:'拍摄已完成',order_closed:'工单已关闭',
   review_required:'审核待处理',review_unknown:'审核结果待核对'};
 const notices={pending:'待发通知',accepted:'钉钉已受理通知',not_sent:'通知未发出',unknown:'通知结果待核对，勿重发',withheld:'已暂停通知'};
@@ -38,7 +68,7 @@ const query=async (path,body)=>{
 const makeForm=id=>document.querySelector('#'+id).content.firstElementChild.cloneNode(true);
 // Keep edits in this page only, never in shared browser storage. Confirmation
 // and server-controlled version numbers must not move to another rendering.
-const drafts=new Map();
+const drafts=new Map(), approvalFeedback=new Map();
 function bindDraft(form,id,fields,selectVersion){
   const saved=drafts.get(id);
   if(selectVersion&&saved?.color){
@@ -92,8 +122,11 @@ function bindWrite(form,operation,submit,draftId){
       const outcome=await submit(data,send);
       if(outcome.state!=='review_unknown')sessionStorage.removeItem(fence);
       if(draftId&&outcome.state!=='review_required')drafts.delete(draftId);
+      const intakeId=form.closest('.review-card')?.dataset.intakeId;
+      const approval=outcome.state==='approved'&&intakeId;
+      if(approval)approvalFeedback.set(intakeId,outcome.message);
       status.textContent=feedback.textContent=outcome.message;
-      try{await refresh(false);}
+      try{await refresh(false,approval?{intakeId,form}:undefined);}
       catch{
         stale=true;
         status.textContent=feedback.textContent=outcome.message+' 列表未更新，请手动刷新核对。';
@@ -111,35 +144,46 @@ function bindWrite(form,operation,submit,draftId){
     }
   });
 }
-async function refresh(show=true){
+async function refresh(show=true,focusApproval){
   const requestId=++refreshId, cursor=cursors.at(-1);
   const {items,nextCursor:following}=await query(cursor?base+'?'+new URLSearchParams({cursor}):base);
   if(requestId!==refreshId)return;
   nextCursor=following;
   previous.disabled=cursors.length===1;nextPage.disabled=!following;
-  const next=document.createDocumentFragment();
+  const groups=new Map(queueStages.map(([stage])=>[stage,[]]));
+  let nextApprovalAction;
   for(const item of items){
-    const card=document.createElement('section'), overview=document.createElement('div'), action=document.createElement('div');
+    const card=document.createElement('article'), overview=document.createElement('div'), action=document.createElement('div');
     card.className='review-card';card.dataset.intakeId=item.id;
     overview.className='review-overview';
     action.className='review-action';
     const {sku,desiredDate,variants,attachmentIds,note}=item.request;
-    const heading=node('h2',sku), badge=node('span',states[item.state]||item.state), title=document.createElement('div');
-    title.className='review-card-title'; badge.className='review-badge';title.append(heading,badge);
+    const heading=node('h3',sku), badge=node('span',states[item.state]||item.state), title=document.createElement('div');
+    title.className='review-card-title'; badge.className='review-badge';badge.dataset.state=item.state;
+    title.append(heading,badge);
     overview.append(title);
     const facts=document.createElement('dl');facts.className='review-facts';
-    const fact=(label,value)=>{const group=document.createElement('div');group.append(node('dt',label),node('dd',value));facts.append(group);};
-    fact('提报人',item.submittedBy);fact('期望交付',desiredDate);fact('参考附件',attachmentIds.length+' 件');
-    if(item.orderId)fact('正式工单',item.orderId);
+    const fact=(label,value)=>{const group=document.createElement('div');group.append(node('dt',label),node('dd',value));facts.append(group);return group;};
     for(const session of item.sessions??[])fact('已确认拍摄（北京时间）',
-      time.formatRange(new Date(session.startsAt),new Date(session.endsAt)));
-    overview.append(facts,node('h3','拍摄内容'));
-    const shots=document.createElement('ul');shots.className='review-shots';
-    for(const v of variants){shots.append(node('li',v.color+' · '+v.shots.join('、')+' · 提报样品'+({ready:'已到',pending:'未到',unknown:'待确认'}[v.sample])+(v.sampleEta?'（预计 '+v.sampleEta+'）':'')));}
+      time.formatRange(new Date(session.startsAt),new Date(session.endsAt))).className='review-confirmed-time';
+    fact('提报人',item.submittedBy).className='review-meta';
+    fact('期望交付',desiredDate).className='review-meta review-meta-date';
+    if(item.orderId)fact('正式工单',item.orderId).className='review-meta';
+    overview.append(facts,node('h4','拍摄需求'));
+    const shots=document.createElement('ul');shots.className='review-shots';shots.setAttribute('role','list');
+    for(const v of variants){
+      const row=document.createElement('li');
+      const color=node('strong',v.color), types=node('span',v.shots.join('、'));
+      const sample=node('small','提报样品'+({ready:'已到',pending:'未到',unknown:'待确认'}[v.sample])+(v.sampleEta?' · 预计 '+v.sampleEta:''));
+      sample.className='review-sample';sample.dataset.sample=v.sample;
+      row.append(color,types,sample);shots.append(row);
+    }
     overview.append(shots);
     const latest=new Map(item.deliveries?.map(d=>[d.color,d]));
+    const stage=queueStage(item,latest);
+    card.dataset.queueStage=stage;
     if(latest.size){
-      overview.append(node('h3','各色最新交付'));
+      overview.append(node('h4','各色最新交付'));
       for(const {color} of variants){
         const d=latest.get(color);
         if(!d){overview.append(node('p',color+' · 未登记'));continue;}
@@ -156,16 +200,21 @@ async function refresh(show=true){
         }
       }
     }
-    if(note)overview.append(node('p','备注：'+note));
-    card.append(overview);
-    if(attachmentIds.length){
-      const files=document.createElement('ul');
-      attachmentIds.forEach((id,i)=>{
-        const li=document.createElement('li'), link=node('a','下载附件 '+(i+1));
-        link.href=base+'/'+item.id+'/attachments/'+encodeURIComponent(id);li.append(link);files.append(li);
-      });
-      files.className='review-downloads';overview.append(files);
+    if(note||attachmentIds.length){
+      const extra=document.createElement('details');extra.className='review-extra';
+      extra.append(node('summary',[note?'备注':'',attachmentIds.length?'附件 · '+attachmentIds.length+' 件':''].filter(Boolean).join(' / ')));
+      if(note)extra.append(node('p',note));
+      if(attachmentIds.length){
+        const files=document.createElement('ul');files.className='review-downloads';
+        attachmentIds.forEach((id,i)=>{
+          const li=document.createElement('li'), link=node('a','下载附件 '+(i+1));
+          link.href=base+'/'+item.id+'/attachments/'+encodeURIComponent(id);li.append(link);files.append(li);
+        });
+        extra.append(files);
+      }
+      overview.append(extra);
     }
+    card.append(overview);
     if(item.state==='received'||item.state==='review_required'){
       const retry=item.state==='review_required';
       const form=makeForm('approval');form.elements.name.value=sku;
@@ -189,14 +238,17 @@ async function refresh(show=true){
           review_required:'未登记。请核对资料与当前排期，确认后再登记。',review_unknown:unknown};
         return {state:result.state,message:message[result.state]||'审核状态：'+states[result.state]};
       },draftId);
-      action.append(node('h3','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'登记成功后，再去排程确认具体时段。'),form);
+      action.append(node('h4','审核登记'),node('p',retry?'上次未登记。核对后可以重新确认；不会自动重试。':'这里只登记工单。具体时段在排程里确认。'),form);
     }
     if(item.state==='approved'&&item.orderId){
       const link=node('a','去安排这笔工单 ↗');
       link.href='/manage/orders#shooting-order='+encodeURIComponent(item.orderId);
       link.target='_blank';link.rel='noopener';link.className='review-schedule';
-      action.append(node('h3','待安排拍摄'),node('p','核实样品和时长后查看排程提案。只有手动采用提案才占档。'),link);
-    }
+      action.append(node('h4','待安排拍摄'));
+      if(approvalFeedback.has(item.id))action.append(node('p',approvalFeedback.get(item.id)));
+      action.append(node('p','核实样品和时长后查看排程提案。只有手动采用提案才占档。'),link);
+      if(focusApproval?.intakeId===item.id)nextApprovalAction=link;
+    }else approvalFeedback.delete(item.id);
     if(item.deliveries&&['scheduled','shooting_completed'].includes(item.state)){
       const form=makeForm('delivery');
       for(const v of variants){
@@ -220,12 +272,23 @@ async function refresh(show=true){
         if(!Array.isArray(result.delivery?.items))throw Error('Missing delivery receipt');
         return {message:'可领取路径已登记，通知状态请看申请记录。'};
       },draftId);
-      action.append(node('h3','成片交付'),node('p','仅在有新成片可领取时登记路径。请勿通过新增版本重发通知。'),form);
+      action.append(node('h4',stage==='delivery'?'登记成片交付':'登记新成片'),
+        node('p',item.state==='scheduled'?'已排期不代表可取片。确认有新成片可领取后再登记路径。':
+          '仅在有新成片可领取时登记路径。请勿通过新增版本重发通知。'),form);
     }
+    if(item.state==='review_unknown')action.append(node('h4','审核结果待核对'),node('p',unknown));
     if(action.childElementCount)card.append(action);
-    next.append(card);
+    groups.get(stage).push(card);
   }
-  area.replaceChildren(next);if(show)status.textContent=items.length?'已更新最新申请。':'没有待查的申请。';
+  // Don't steal focus from a reviewer who moved away while the write was pending.
+  const active=document.activeElement;
+  const returnFocus=nextApprovalAction&&(active===document.body||focusApproval.form.contains(active));
+  area.replaceChildren(renderQueue(groups));
+  if(returnFocus){
+    nextApprovalAction.scrollIntoView({block:'nearest',behavior:'instant'});
+    nextApprovalAction.focus({preventScroll:true});
+  }
+  if(show)status.textContent=items.length?'已更新最新申请。':'没有待查的申请。';
 }
 async function load(){
   try{await browserSession.init();if(!browserSession.authenticated){status.textContent='请先在 JSO 管理台登录。';return;}document.querySelector('#management-shell').dataset.authenticated='true';await refresh();}

@@ -4,13 +4,13 @@
 const sky = document.querySelector('#owner-night-sky');
 const shell = document.querySelector('#management-shell');
 const motion = document.querySelector('#owner-sky-motion');
-if (!sky || !shell || !motion) return;
+if (!sky || !shell) return;
 const ctx = sky.getContext('2d');
 if (!ctx) return;
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
 const pauseKey = 'jso.owner-night-sky.pause';
 let paused = false, preferenceOverride = false, frame = 0;
-try { paused = sessionStorage.getItem(pauseKey) === '1'; } catch {}
+try { if (motion) paused = sessionStorage.getItem(pauseKey) === '1'; } catch {}
 let running = !paused && !preference.matches, authorized = false;
 let w=0,h=0,dpr=1, last=0, elapsed=0, stars=[], layers=[], lamps=[], haze;
 let seed=21873;
@@ -283,8 +283,10 @@ function tick(now){
 function syncSky() {
   const allowed = shell.dataset.authenticated === 'true';
   running = !paused && (preferenceOverride || !preference.matches);
-  motion.textContent = running ? '暂停星空动效' : '播放星空动效';
-  motion.hidden = !allowed;
+  if (motion) {
+    motion.textContent = running ? '暂停星空动效' : '播放星空动效';
+    motion.hidden = !allowed;
+  }
   sky.hidden = !allowed;
   cancelAnimationFrame(frame);
   frame = 0;
@@ -303,7 +305,7 @@ function syncSky() {
   else if (!document.hidden) draw();
   if (running && !document.hidden) frame = requestAnimationFrame(tick);
 }
-motion.addEventListener('click', () => {
+motion?.addEventListener('click', () => {
   const currentlyRunning = running;
   paused = currentlyRunning;
   preferenceOverride = !currentlyRunning;
