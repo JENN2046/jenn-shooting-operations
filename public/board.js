@@ -1,7 +1,7 @@
 import { showMessage, dateKey, mondayOf, minutes, sessionState, layoutSessions } from './common.js?v=ui-20260922';
 
 import {boardView,beijingParts} from './board-model.js';
-import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-calendar-fit7';
+import {referenceGallery,clearReferenceImages,retainReferenceImages} from './references.js?v=board-calendar-fit8';
 let protocolVersion=1,token='',authEpoch=0,publicBoard=false;
 const displayState=(session,tasks)=>protocolVersion===3?session.actualState:sessionState(session,tasks);
 const today=()=>protocolVersion===3?new Date(beijingParts(new Date()).date+'T12:00:00'):new Date();
@@ -28,7 +28,7 @@ async function setStudioEnabled(enabled,epoch,submission){
   studioEnabled=enabled;
   document.body.toggleAttribute('data-studio-panel',enabled);
   if(enabled&&!studio){
-    const module=await import('./studio-coordination.js?v=studio-r20-first-day-window');
+    const module=await import('./studio-coordination.js?v=studio-r21-sticky-start-scope');
     if(epoch!==authEpoch)return;
     studio=module.bindStudioPanel({getDate:()=>beijingParts(new Date()).date});
     studioImpact=module.addStudioImpact;

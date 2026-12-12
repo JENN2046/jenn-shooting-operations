@@ -81,6 +81,37 @@ const cases=[
       params:{band:'any',duration:'180',split:'1',from:'2026-10-14'}}],
     ['改成120分钟',{path:availability+'-range',
       params:{band:'any',duration:'120',split:'1',from:'2026-10-14'}}]]],
+
+  ['rechecking without split does not drop an explicitly anchored date',[
+    ['从10月14日开始，拍480分钟，可以跨天',{path:availability+'-range',params:{band:'any',duration:'480',split:'1',from:'2026-10-14'}}],
+    ['不跨天',null,/这单不跨天/u],
+    ['再查',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['改成120分钟',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['再查一次',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['可以跨天',{path:availability+'-range',params:{band:'any',duration:'120',split:'1',from:'2026-10-14'}}],
+    ['不拆分',null,/不跨天/u],
+    ['只查10月14日，拍120分钟',{path:availability,params:{date:'2026-10-14',band:'any',duration:'120'}}]]],
+  ['direct continuous scope must not silently become a one-day lookup',[
+    ['从10月14日开始，拍90分钟，不跨天',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['只查10月14日上午，拍90分钟',{path:availability,params:{date:'2026-10-14',band:'morning',duration:'90'}}]]],
+  ['an explicitly anchored range can restart only after explicit release',[
+    ['从10月14日开始，拍480分钟，可以跨天',{path:availability+'-range',params:{band:'any',duration:'480',split:'1',from:'2026-10-14'}}],
+    ['不跨天',null,/不跨天/u],
+    ['改查近期，拍90分钟',recent(90)],
+    ['再查',recent(90)]]],
+  ['split permission in a duration edit retains a previously supplied first-day afternoon',[
+    ['从10月14日下午开始，拍180分钟',{path:availability,params:{date:'2026-10-14',band:'afternoon',duration:'180'}}],
+    ['改成480分钟，可以跨天',null,/仍限定了首日的具体时段/u],
+    ['改成420分钟',null,/仍限定了首日的具体时段/u],
+    ['再查',null,/仍限定了首日的具体时段/u],
+    ['从10月14日开始，拍420分钟，可以跨天',{path:availability+'-range',params:{band:'any',duration:'420',split:'1',from:'2026-10-14'}}],
+    ['改成410分钟',{path:availability+'-range',params:{band:'any',duration:'410',split:'1',from:'2026-10-14'}}]]],
+  ['standalone split permission cannot convert a prior first-day window into an all-days band',[
+    ['从10月14日上午开始，拍90分钟',{path:availability,params:{date:'2026-10-14',band:'morning',duration:'90'}}],
+    ['改成120分钟',{path:availability,params:{date:'2026-10-14',band:'morning',duration:'120'}}],
+    ['可以跨天',null,/仍限定了首日的具体时段/u],
+    ['再查一次',null,/仍限定了首日的具体时段/u],
+    ['换一张单，拍120分钟',recent(120)]]],
   ['new order drops negative overtime; approval wording cannot reverse within same order',[
     ['不申请加班',null,/这单不考虑加班/u],
     ['明天下午三点到七点',exact(),{not:overtimeOffer}],

@@ -505,8 +505,12 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date()),getToday=
     }
     if(turnRestrictions.onlyRestrictions){
       const {overtime,split}=turnRestrictions.spoken;
-      if(split==='allow'&&lastLookup?.range&&!lastLookup.startsAt&&!pendingExact&&!pendingDuration&&!blocked){
-        await lookup(lastLookup);return;
+      if(split==='allow'&&lastLookup&&!lastLookup.startsAt&&!pendingExact&&!pendingDuration&&!blocked){
+        if(lastLookup.firstDayWindow){
+          // An existing first-day condition is not a band to apply to every day.
+          await lookup({...lastLookup,range:true,splitDayPin:false});return;
+        }
+        if(lastLookup.range){await lookup(lastLookup);return;}
       }
       const limits=[overtime==='deny'?'这单不考虑加班':overtime==='allow'?'这单可考虑加班，但不代表已批准':null,
         split==='deny'?'这单不跨天':split==='allow'?'这单允许考虑跨天':null].filter(Boolean);
@@ -592,9 +596,20 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date()),getToday=
     const scope=studioLookupScope(lookupText,parsed,context,restrictions,turnRestrictions.spoken.split);
     const explicitDate=parsed.explicitDate;
     const releasesStartDate=/(?:不(?:再)?限(?:定)?(?:起始|开始|起点)?日期|不(?:再)?指定(?:起始|开始|起点)?日期|不限哪天|随便哪天|改查近期|从今天(?:起|开始))/u.test(value);
-    const reuseSplitDate=explicitDate===undefined&&restrictions.split==='allow'&&Boolean(context.date)&&!releasesStartDate;
-    const next={...parsed.query,...scope};
-    if(scope.range&&explicitDate===undefined&&!reuseSplitDate){
+    // Date scope and the first-day-only window are not split permissions.
+    // A changed duration or split preference cannot remove those constraints.
+    const firstDayWindow=guard.firstDayWindow||Boolean(context.firstDayWindow&&
+      !guard.startsWithDateOnly&&!guard.firstDayRelease&&!guard.singleDayLimit);
+    const rangeStartDate=guard.singleDayLimit?undefined:
+      typeof explicitDate==='string'&&(guard.startsWithDateOnly||guard.firstDayWindow||
+        scope.range&&restrictions.split==='allow'||context.rangeStartDate)?explicitDate:
+      releasesStartDate?undefined:context.rangeStartDate;
+    const reuseSplitDate=explicitDate===undefined&&Boolean(rangeStartDate||
+      restrictions.split==='allow'&&context.date&&!releasesStartDate);
+    const next={...parsed.query,...scope,rangeStartDate,firstDayWindow};
+    if(rangeStartDate&&guard.startsWithDateOnly&&!guard.singleDayLimit)next.range=true;
+    if(next.range&&rangeStartDate)next.date=rangeStartDate;
+    if(next.range&&explicitDate===undefined&&!reuseSplitDate){
       delete next.date;
       next.band=parsed.band||((followupLead.test(value)||newSubject)?parsed.query.band:'any');
     }
@@ -675,13 +690,24 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date()),getToday=
   async function lookup(requested){
     const searched=projectStudioRestrictions(requested,restrictions);
     lastLookup={...searched};blocked=false;
+    // The API cannot encode a first-day-only band, or a pinned start date
+    // for a continuous multi-date search. Do not narrow or expand either.
+    if(searched.range&&searched.firstDayWindow){
+      const message='这次查档仍限定了首日的具体时段。当前不能只给范围内首日加时段限制；请明确只查那天，或改成只指定起始日期、不限首日时段。没有查档。';
+      pendingScope={kinds:['first_day_window'],message,fields:{date:searched.date,duration:searched.duration}};
+      append(message);input.focus();return;
+    }
+    if(searched.range&&searched.rangeStartDate&&!searched.allowSplit){
+      append('这次仍从 '+searched.rangeStartDate+' 起，而且不跨天。当前不能从指定日期起搜索连续空档；请明确只查哪一天，或是否放开起始日期。没有查档。');
+      input.focus();return;
+    }
     controller?.abort();controller=new AbortController();const gen=++epoch;
     submit.disabled=true;status.textContent='正在核对时间和拍后缓冲…';
     try {
       const query=new URLSearchParams({band:searched.band,duration:searched.duration});
       if(searched.range){
         query.set('split',searched.allowSplit?'1':'0');
-        if(searched.allowSplit&&searched.date)query.set('from',searched.date);
+        if(searched.allowSplit&&(searched.rangeStartDate||searched.date))query.set('from',searched.rangeStartDate||searched.date);
       }else{
         query.set('date',searched.date);
         if(searched.startsAt)query.set('startsAt',searched.startsAt);
