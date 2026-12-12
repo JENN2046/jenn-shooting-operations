@@ -463,6 +463,16 @@
       "invariant": "Board coordination preview accounts for real buffers and exposes no unauthenticated move or write."
     },
     {
+      "file": "studio-query-restrictions.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Explicit overtime and split restrictions stay independent, persist by order, and never imply scheduling approval."
+    },
+    {
+      "file": "studio-scope-fidelity.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Explicit query bounds, split constraints and unsupported zones are never silently widened or guessed."
+    },
+    {
       "file": "kiosk-contract-v2.test.mjs",
       "lanes": [
         "compat"

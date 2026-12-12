@@ -1,5 +1,5 @@
 import {studioAuthorityRoute} from './studio-coordination-submit.mjs';
-import { readStudioAvailability } from './studio-coordination-read.mjs';
+import { readStudioAvailability, readStudioAvailabilityRange, readStudioOvertimePrecheck } from './studio-coordination-read.mjs';
 import {readPublicSchedulingBoard} from './scheduling-board-read-model.mjs';
 import { businessRoute, businessHttpStatus, safeBusinessException } from './business-http-v1.mjs';
 import { createReadStream, openSync, closeSync, fstatSync, readFileSync, constants } from 'node:fs';
@@ -22,6 +22,8 @@ const STATIC = new Map([
   ['/', 'board.html'],
   ['/board', 'board.html'],
   ['/studio-coordination.js', 'studio-coordination.js'],
+  ['/studio-scope-fidelity.js', 'studio-scope-fidelity.js'],
+  ['/studio-query-restrictions.js', 'studio-query-restrictions.js'],
   ['/studio-coordination.css', 'studio-coordination.css'],
   ['/manage', 'manage.html'],
   ...['today','orders','schedule','field','settings'].map(page => ['/manage/' + page,'manage.html']),
@@ -283,6 +285,8 @@ export function createHttpApp({
   studioShootingRuntime = null,
   closedStudioAuthority = null,
   studioClock = Date.now,
+  studioCapBufferAtBlockEnd = false,
+  studioOvertimePreview = false,
   writeAdmissionMode = 'enabled',
   writeAdmissionControl,
 }) {
@@ -575,9 +579,27 @@ export function createHttpApp({
         if(!studioCoordinationEnabled||!publicBoardEnabled||!schema12)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});
         if(url.pathname==='/api/v3/studio-coordination/availability'&&request.method==='GET'){
           const q=url.searchParams;
-          if(q.size!==3||!['date','band','duration'].every(k=>q.getAll(k).length===1)||!/^\d{1,3}$/.test(q.get('duration')||''))
+          const args=['date','band','duration',...(q.has('startsAt')?['startsAt']:[])];
+          if(q.size!==args.length||!args.every(k=>q.getAll(k).length===1)||!/^\d{1,3}$/.test(q.get('duration')||''))
             return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
-          const result=readStudioAvailability(store.db,{date:q.get('date'),band:q.get('band'),duration:Number(q.get('duration'))},studioClock());
+          const result=readStudioAvailability(store.db,{date:q.get('date'),band:q.get('band'),duration:Number(q.get('duration')),startsAt:q.get('startsAt')??undefined},studioClock(),{capAtBlockEnd:studioCapBufferAtBlockEnd,explainOvertime:studioOvertimePreview});
+          return sendJson(response,result.ok?200:result.code==='STUDIO_AVAILABILITY_UNKNOWN'?503:400,result);
+        }
+        if(url.pathname==='/api/v3/studio-coordination/availability-overtime'&&request.method==='GET'){
+          if(!studioOvertimePreview)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});
+          const q=url.searchParams;
+          if(q.size!==3||!['date','duration','startsAt'].every(k=>q.getAll(k).length===1)||!/^\d{1,3}$/.test(q.get('duration')||''))
+            return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
+          const result=readStudioOvertimePrecheck(store.db,{date:q.get('date'),startsAt:q.get('startsAt'),duration:Number(q.get('duration'))},studioClock());
+          return sendJson(response,result.ok?200:result.code==='STUDIO_AVAILABILITY_UNKNOWN'?503:400,result);
+        }
+        if(url.pathname==='/api/v3/studio-coordination/availability-range'&&request.method==='GET'){
+          const q=url.searchParams, args=['band','duration','split',...(q.has('from')?['from']:[])];
+          if(q.size!==args.length||!args.every(k=>q.getAll(k).length===1)||!/^\d{1,3}$/.test(q.get('duration')||'')
+            ||!['0','1'].includes(q.get('split')))
+            return sendJson(response,400,{ok:false,code:'STUDIO_INPUT_INVALID'});
+          const result=readStudioAvailabilityRange(store.db,{band:q.get('band'),duration:Number(q.get('duration')),
+            allowSplit:q.get('split')==='1',from:q.get('from')??undefined},studioClock(),{capAtBlockEnd:studioCapBufferAtBlockEnd});
           return sendJson(response,result.ok?200:result.code==='STUDIO_AVAILABILITY_UNKNOWN'?503:400,result);
         }
         if(url.pathname==='/api/v3/studio-coordination/impact'&&request.method==='POST'){
