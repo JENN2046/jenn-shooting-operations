@@ -607,7 +607,13 @@ export function bindStudioPanel({getDate=()=>isoDay.format(new Date()),getToday=
     const reuseSplitDate=explicitDate===undefined&&Boolean(rangeStartDate||
       restrictions.split==='allow'&&context.date&&!releasesStartDate);
     const next={...parsed.query,...scope,rangeStartDate,firstDayWindow};
-    if(rangeStartDate&&guard.startsWithDateOnly&&!guard.singleDayLimit)next.range=true;
+    const heldContinuousRange=context.range&&context.rangeStartDate&&restrictions.split!=='allow'&&!releasesStartDate;
+    if(rangeStartDate&&!guard.singleDayLimit&&(guard.startsWithDateOnly||heldContinuousRange)){
+      // Neither a start date nor an edit to a blocked anchored range has
+      // changed the lookup into a one-day search.
+      next.range=true;
+      next.splitDayPin=false;
+    }
     if(next.range&&rangeStartDate)next.date=rangeStartDate;
     if(next.range&&explicitDate===undefined&&!reuseSplitDate){
       delete next.date;

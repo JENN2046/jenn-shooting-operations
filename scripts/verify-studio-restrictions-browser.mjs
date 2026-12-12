@@ -93,7 +93,13 @@ const cases=[
     ['只查10月14日，拍120分钟',{path:availability,params:{date:'2026-10-14',band:'any',duration:'120'}}]]],
   ['direct continuous scope must not silently become a one-day lookup',[
     ['从10月14日开始，拍90分钟，不跨天',null,/仍从 2026-10-14 起，而且不跨天/u],
-    ['只查10月14日上午，拍90分钟',{path:availability,params:{date:'2026-10-14',band:'morning',duration:'90'}}]]],
+    ['改成120分钟',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['改成135分钟',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['再查',null,/仍从 2026-10-14 起，而且不跨天/u],
+    ['10月15日呢',null,/仍从 2026-10-15 起，而且不跨天/u],
+    ['再查一次',null,/仍从 2026-10-15 起，而且不跨天/u],
+    ['只查10月15日上午，拍135分钟',{path:availability,params:{date:'2026-10-15',band:'morning',duration:'135'}}],
+    ['改成120分钟',{path:availability,params:{date:'2026-10-15',band:'morning',duration:'120'}}]]],
   ['an explicitly anchored range can restart only after explicit release',[
     ['从10月14日开始，拍480分钟，可以跨天',{path:availability+'-range',params:{band:'any',duration:'480',split:'1',from:'2026-10-14'}}],
     ['不跨天',null,/不跨天/u],
