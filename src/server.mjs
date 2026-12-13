@@ -1,3 +1,5 @@
+import {checkStudioDatabase} from './studio-private-files.mjs';
+import {sqliteFilenamePath} from './sqlite-file-identity.mjs';
 import {closedStudioAuthorityConfig,openClosedStudioAuthority,recoveryBinding,openStudioRecovery} from './studio-authority-startup.mjs';
 import {kakaBoardConfig,openKakaBoardFromEnv} from './kaka-board-startup-r1.mjs';
 import {createBrowserSessionOptionsFromEnv,requireBrowserSessionRuntime,browserSessionConfigDigest} from './browser-session-v1.mjs';
@@ -212,6 +214,7 @@ export function createOperationsServer({
   const kakaBoardEnabled=Boolean(kakaBoardConfig(process.env));
   if(browserSessionRuntime)requireBrowserSessionRuntime(browserSessionRuntime,process.env);
   const requestedRecovery=recoveryBinding(process.env);
+  if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
   const startup = assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   const coreAccepted = startup.reason === 'PROSPECTIVE_CORE_ACCEPTANCE';
   if(coreAccepted&&(Boolean(browserSessionRuntime)!==Boolean(browserSessionConfigDigest(process.env))||(startup.prepared&&browserSessionRuntime)))throw Error('G3_CORE_ACCEPTANCE_BROWSER_SESSION_CONFIG');
@@ -284,6 +287,7 @@ export function createOperationsServer({
       });
   let boundary,kakaBoardRuntime,studioAuthority,studioRecovery;
   try {
+    if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
     const recovery=recoveryBinding(process.env);
     if(recovery?.digest!==requestedRecovery?.digest)throw Error('STUDIO_RECOVERY_CONFIG_CHANGED');
     if(recovery){

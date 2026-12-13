@@ -1,6 +1,7 @@
 import {sqliteFilenamePath} from './sqlite-file-identity.mjs';
 import {createHash} from 'node:crypto';
-import {readFileSync,lstatSync,realpathSync} from 'node:fs';
+import {realpathSync} from 'node:fs';
+import {checkStudioDatabase,checkStudioFile,readPrivateStudioFile} from './studio-private-files.mjs';
 import {isAbsolute} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createStudioAuthorityHandler,createStudioCoordinationCoreClient,createStudioCoordinationRuntime} from './studio-coordination-submit.mjs';
@@ -19,12 +20,14 @@ export function closedStudioAuthorityConfig(env) {
   if(!binding)return null;
   const {filename,keyFile,matterId} = binding;
   let authorityKey;
-  try { authorityKey=readFileSync(keyFile,'utf8').trim(); }
+  try { authorityKey=readPrivateStudioFile(keyFile).trim(); }
   catch { throw Error('STUDIO_CLOSED_AUTHORITY_KEY_UNAVAILABLE'); }
+  checkStudioDatabase(filename);
   return {filename,authorityKey,matterId};
 }
 
 export function openClosedStudioAuthority({filename,authorityKey,matterId},orderDb,clock) {
+  checkStudioDatabase(filename);
   const db=new DatabaseSync(filename,{readOnly:true});
   try {
     const handle=createStudioAuthorityHandler({db,orderDb,authorityKey,
@@ -45,8 +48,7 @@ export function recoveryBinding(env) {
     env.JSO_BUSINESS_RUNTIME!=='enabled'||closedStudioAuthorityBinding(env))
     throw Error('STUDIO_RECOVERY_CONFIG_INVALID');
   try{
-    if(!lstatSync(path).isFile())throw Error();
-    const raw=readFileSync(path,'utf8');
+    const raw=readPrivateStudioFile(path);
     const c=JSON.parse(raw);
     const {origin,coreOrigin,storageId,filename,authorityKeyFile,coreKeyFile,grants}=c;
     const url=new URL(origin),core=new URL(coreOrigin);
@@ -54,20 +56,25 @@ export function recoveryBinding(env) {
     if(Object.keys(c).length!==7||url.origin!==origin||!(local(url)||url.protocol==='https:')||
       core.origin!==coreOrigin||!local(core)||origin===coreOrigin||
       typeof storageId!=='string'||!/^[A-Za-z0-9._:-]{1,120}$/.test(storageId)||
-      ![filename,authorityKeyFile,coreKeyFile].every(f=>isAbsolute(f)&&lstatSync(f).isFile()&&lstatSync(f).nlink===1)||
+      new Set([path,filename,authorityKeyFile,coreKeyFile]).size!==4||
       !Array.isArray(grants)||!grants.length||grants.some(g=>Object.keys(g).length!==2||
         ![g.subject,g.orderId].every(v=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,120}$/.test(v))))
       throw Error();
+    checkStudioDatabase(filename);
+    checkStudioFile(coreKeyFile);
+    checkStudioFile(authorityKeyFile);
     return {config:c,digest:createHash('sha256').update(raw).digest('hex')};
   }catch{throw Error('STUDIO_RECOVERY_CONFIG_INVALID');}
 }
 
 export function openStudioRecovery(binding,orderDb,clock,databasePath) {
   const {filename,origin,coreOrigin,storageId,coreKeyFile,authorityKeyFile,grants}=binding.config;
-  const credential=readFileSync(coreKeyFile,'utf8').trim();
-  const authorityKey=readFileSync(authorityKeyFile,'utf8').trim();
+  const credential=readPrivateStudioFile(coreKeyFile).trim();
+  const authorityKey=readPrivateStudioFile(authorityKeyFile).trim();
   if(credential===authorityKey)throw Error('STUDIO_RECOVERY_KEYS_NOT_DISTINCT');
   // Refuse missing/foreign databases before any DDL, including the scheduling DB.
+  checkStudioDatabase(filename);
+  checkStudioDatabase(sqliteFilenamePath(databasePath));
   const existing=new DatabaseSync(filename,{readOnly:true});
   try{
     if(realpathSync(filename)===realpathSync(sqliteFilenamePath(databasePath)))throw Error('STUDIO_RECOVERY_DB_INVALID');

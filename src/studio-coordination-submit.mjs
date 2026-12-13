@@ -1,5 +1,6 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {checkStudioDatabase} from './studio-private-files.mjs';
 import {readStudioAvailability} from './studio-coordination-read.mjs';
 import {readKakaOrderFacts} from './kaka-board-r1a.mjs';
 import {studioInvestigation} from './studio-investigation.mjs';
@@ -97,14 +98,19 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
   const site=new URL(origin);
   if(site.origin!==origin||!(site.protocol==='https:'||allowLoopback&&site.protocol==='http:'&&site.hostname==='127.0.0.1')||
     !trustedKey.test(authorityKey||'')||!['submit','receipt'].every(name=>typeof core?.[name]==='function'))throw Error('STUDIO_RUNTIME_BINDING_REQUIRED');
+  const fileBacked=filename!==':memory:';
+  if(fileBacked)checkStudioDatabase(filename,{create:!recoveryOnly});
   const db=new DatabaseSync(filename);
-  db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-    CREATE TABLE IF NOT EXISTS studio_collaborator(subject TEXT PRIMARY KEY, label TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_invite(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_session(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
-      payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
-    CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
+  try{
+    db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS studio_collaborator(subject TEXT PRIMARY KEY, label TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_invite(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_session(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
+        payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+      CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
+    if(fileBacked)checkStudioDatabase(filename);
+  }catch(e){db.close();throw e;}
   const validOrder=(subject,orderId)=>orderId===null||mayUseOrder(subject,orderId)===true&&
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
   const investigation=enableDecisions&&enableRecovery===true&&typeof core.investigate==='function'
