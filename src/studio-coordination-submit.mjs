@@ -253,7 +253,14 @@ export function createStudioCoordinationCoreClient({origin,credential,storageId}
     const res=await fetch(origin+'/internal/core/studio-coordination/'+action,{method:'POST',redirect:'error',
       signal:AbortSignal.timeout(action==='investigate'?14500:4000),headers:{authorization:'Bearer '+credential,'content-type':'application/json',
         'x-vcp-core-storage-id':storageId},body:JSON.stringify({requestId,...extra})});
-    if(!res.ok)throw Error('STUDIO_CORE_UNAVAILABLE');
+    if(!res.ok){
+      if(action==='investigate'&&res.status===409){
+        const reason=await res.json().catch(()=>null);
+        if(reason?.code==='INVESTIGATION_BUDGET_EXHAUSTED')
+          throw Object.assign(Error(reason.code),{code:reason.code});
+      }
+      throw Error('STUDIO_CORE_UNAVAILABLE');
+    }
     const result=await res.json();
     return action==='investigate'?result.investigation:action==='review'?result.review:result.receipt;
   }

@@ -114,13 +114,20 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
     if(check){
       const card=node('section');card.className='studio-owner-recovery';
       card.append(node('h4',recoveryLabel(r)));
+      const progress={
+        exhausted:'本次自动核对次数已用完。仍可查原回执，请勿重新提交。',
+        unavailable:'核对服务暂不可用，当前显示 JSO 本地记录。',
+        checking:'正在核对原操作，请稍候。',
+        insufficient_evidence:'证据不足，请核对业务系统中的记录。'
+      }[check.status];
+      if(progress)card.append(node('p',progress));
       if(check.operation!=='verified'){
         card.append(node('p',check.goal==='matches'?'当前场次符合预览，但无法证明是这次操作生效。':'没有取得可核验的原操作回执。'));
       }
       if(check.trace==='later_change')card.append(node('p','已查到这场拍摄后续的改期回执。保留最新安排。'));
       if(check.currentWindow)card.append(node('p','当前场次 · '+windowLabel(check.currentWindow)));
       if(check.changedSinceCheck)card.append(node('p','核对后记录已有变化，以上为重新查询的结果。'));
-      if(check.waiting&&r.resumeVersion){
+      if(check.status!=='exhausted'&&check.waiting&&r.resumeVersion){
         card.append(button('继续核对原操作',()=>run(async()=>{
           await api(apiRoot+'reconcile/'+m.id,{version:r.resumeVersion});
           if(current===r)await review(m.id);

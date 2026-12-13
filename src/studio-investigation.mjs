@@ -22,8 +22,11 @@ export function studioInvestigation({db,core,clock}) {
     const {version,requestId,guard,inspect}=ctx;
     guard();
     const previous=find.get(version);
-    if(previous?.observed||active.has(version))return;
+    const prior=previous?.observed&&JSON.parse(previous.observed);
+    if((prior&&prior.status!=='unavailable')||active.has(version))return;
     db.prepare('INSERT OR IGNORE INTO studio_investigation VALUES(?,NULL,?)').run(version,clock());
+    const record=value=>db.prepare('UPDATE studio_investigation SET observed=? WHERE version=? AND observed IS ?')
+      .run(JSON.stringify(value),version,previous?.observed??null);
     const grant=randomBytes(32).toString('base64url');
     const reads=[],observations={};
     let revision;
@@ -43,19 +46,24 @@ export function studioInvestigation({db,core,clock}) {
     active.add(version);
     grants.set(grant,{requestId,version,until:clock()+15000,read,reauthorize:ctx.reauthorize});
     try {
-      let response;
+      let response,exhausted=false;
       try{response=await core.investigate(requestId,version,grant);}
-      catch{return;} // No replay. The native receipt remains readable independently.
+      catch(e){exhausted=e.code==='INVESTIGATION_BUDGET_EXHAUSTED';}
       await ctx.reauthorize();
-      if(closed||ctx.revision()!==revision)return;
+      if(closed)return;
       guard();
       const expected=observations.CURRENT==='matches'&&observations.RECEIPT==='verified'?2:3;
-      if(reads.length!==expected||!['agent','rules'].includes(response?.source)||
+      if(ctx.revision()!==revision||reads.length!==expected||!['agent','rules'].includes(response?.source)||
         JSON.stringify(response.order)!==JSON.stringify(reads)||
-        reads.some(action=>observations[action]!==response.observations?.[action]))return;
-      // Do not substitute the agent's conclusion for the owner's own observations.
-      db.prepare('UPDATE studio_investigation SET observed=? WHERE version=? AND observed IS NULL')
-        .run(JSON.stringify({source:response.source,order:reads,observations,revision}),version);
+        reads.some(action=>observations[action]!==response.observations?.[action])){
+        // A lost response cannot erase an observed, already-budgeted read.
+        // Unreachable Core or denied admission consumes no *observed* round.
+        const rounds=(prior?.rounds??0)+Number(reads.length>0);
+        record({status:exhausted||rounds>=4?'exhausted':'unavailable',rounds,observations:{}});
+        return;
+      }
+      // Never substitute the model's conclusion for the owner's own observations.
+      record({source:response.source,order:reads,observations,revision});
     }finally{active.delete(version);grants.delete(grant);}
   }
   function report(ctx) {
@@ -63,10 +71,14 @@ export function studioInvestigation({db,core,clock}) {
     ctx.guard();
     const saved=row?.observed&&JSON.parse(row.observed);
     const {recovery:now,...receipt}=ctx.snapshot();
-    const same=saved&&saved.revision===ctx.revision()&&saved.observations.CURRENT===now.goal&&saved.observations.RECEIPT===now.operation;
-    return {...receipt,recovery:{...now,source:same?saved.source:'rules',...(same&&{order:saved.order}),
+    const same=saved?.source&&saved.revision===ctx.revision()&&saved.observations.CURRENT===now.goal&&saved.observations.RECEIPT===now.operation;
+    const status=active.has(ctx.version)?'checking':saved?.status??
+      (now.operation==='unknown'||now.goal==='unknown'?'insufficient_evidence':
+        now.goal==='matches'?'verified':'changed');
+    return {...receipt,recovery:{...now,status,source:same?saved.source:'rules',...(same&&{order:saved.order}),
       ...(same&&saved.observations.TRACE&&{trace:saved.observations.TRACE}),
-      ...(saved&&!same&&{changedSinceCheck:true}),waiting:!saved&&Boolean(row||now.operation==='unknown')}};
+      ...(saved?.source&&!same&&{changedSinceCheck:true}),
+      waiting:status==='unavailable'||(!saved&&status==='insufficient_evidence')}};
   }
   return {probe,run,report,close(){closed=true;grants.clear();}};
 }
