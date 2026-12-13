@@ -1,3 +1,4 @@
+import {openStudioShootingRuntime} from './studio-shooting-startup.mjs';
 import {checkStudioDatabase} from './studio-private-files.mjs';
 import {sqliteFilenamePath} from './sqlite-file-identity.mjs';
 import {closedStudioAuthorityConfig,openClosedStudioAuthority,recoveryBinding,openStudioRecovery} from './studio-authority-startup.mjs';
@@ -202,6 +203,7 @@ export function createOperationsServer({
   writeAdmissionMode = 'enabled',
   publicBoardEnabled = false,
   closedStudioAuthorityConfig: studioAuthorityConfig,
+  studioShootingConfig,
   shutdownTimeoutMs = 25_000,
   shutdownObserver,
 }) {
@@ -217,6 +219,7 @@ export function createOperationsServer({
   if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
   const startup = assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   const coreAccepted = startup.reason === 'PROSPECTIVE_CORE_ACCEPTANCE';
+  if(studioShootingConfig&&(startup.prepared||!schedulingAuthenticate))throw Error('STUDIO_SHOOTING_WRITABLE_STARTUP_REQUIRED');
   if(coreAccepted&&(Boolean(browserSessionRuntime)!==Boolean(browserSessionConfigDigest(process.env))||(startup.prepared&&browserSessionRuntime)))throw Error('G3_CORE_ACCEPTANCE_BROWSER_SESSION_CONFIG');
   if(coreAccepted&&publicBoardEnabled!==(process.env.JSO_PUBLIC_BOARD==='enabled'))throw new Error('G3_CORE_ACCEPTANCE_PUBLIC_BOARD_CONFIG');
   assertConversationStartupBinding({startup, factory:conversationBoundaryFactory,
@@ -285,7 +288,11 @@ export function createOperationsServer({
         clock: effectiveClock,
         allowedBriefHosts: schedulingAllowedBriefHosts,
       });
-  let boundary,kakaBoardRuntime,studioAuthority,studioRecovery;
+  let boundary,kakaBoardRuntime,studioAuthority,studioRecovery,studioShootingRuntime;
+  function closeStudio(){
+    try{studioShootingRuntime?.close();}
+    finally{try{studioRecovery?.close();}finally{studioAuthority?.close();}}
+  }
   try {
     if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
     const recovery=recoveryBinding(process.env);
@@ -297,12 +304,16 @@ export function createOperationsServer({
       studioRecovery=openStudioRecovery(recovery,store.db,effectiveClock,databasePath);
     }
     if(studioAuthorityConfig)studioAuthority=openClosedStudioAuthority(studioAuthorityConfig,store.db,effectiveClock);
+    if(studioShootingConfig) {
+      if (!store.db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()) throw Error('STUDIO_SHOOTING_SCHEMA12_REQUIRED');
+      studioShootingRuntime=openStudioShootingRuntime({...studioShootingConfig,store,databasePath,clock:effectiveClock,writeAdmissionControl});
+    }
     boundary = conversationBoundaryFactory?.({store,ownerAuthenticate:schedulingAuthenticate,clock:effectiveClock});
     if(kakaBoardEnabled&&!startup.prepared)kakaBoardRuntime=openKakaBoardFromEnv(process.env,{store,databasePath,clock:effectiveClock,authenticateOperator:request=>{
       if(browserSessionRuntime?.hasCookie(request)){const guard=browserSessionRuntime.checkWrite(request);return guard.ok?guard.principal:null;}
       return schedulingAuthenticate?.(request);
     }});
-  } catch (error) { try{studioRecovery?.close();studioAuthority?.close();}finally{store.close();} throw error; }
+  } catch (error) { try{closeStudio();}finally{store.close();} throw error; }
   const app = createHttpApp({
     store,
     tokens,
@@ -314,6 +325,7 @@ export function createOperationsServer({
     closedStudioAuthority:studioAuthority?.handle,
     studioCoordinationEnabled:Boolean(studioRecovery),
     studioCoordinationRuntime:studioRecovery,
+    studioShootingRuntime,
     browserSessionRuntime,
     ownerField:browserSessionRuntime?createOwnerFieldV1({store,runtime:browserSessionRuntime,clock:effectiveClock}):null,
     publicBoardEnabled,
@@ -323,7 +335,7 @@ export function createOperationsServer({
   const lifecycle=createDrainingHttpServer({handler:app,timeoutMs:shutdownTimeoutMs,
     onEvent:shutdownObserver,
     onDrain:()=>{if(cleanupTimer)clearInterval(cleanupTimer);},
-    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{studioRecovery?.close();studioAuthority?.close();}finally{store.close();}}},
+    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{closeStudio();}finally{store.close();}}},
   });
   const server=lifecycle.server;
   cleanupTimer = !coreAccepted && cleanupIntervalMs > 0
@@ -346,6 +358,7 @@ export function createOperationsServer({
   return {
     server,
     store,
+    ...(studioShootingRuntime&&{studioShooting:{issueInviteFor:studioShootingRuntime.issueInviteFor,sendNext:studioShootingRuntime.sendNext}}),
     orphanCleanupControl,
     writeAdmissionControl,
     shutdown:lifecycle.shutdown,

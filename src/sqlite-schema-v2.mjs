@@ -879,6 +879,20 @@ export const MIGRATIONS = Object.freeze([
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.at(-1).version;
 export const PRE_CUTOVER_SCHEMA_VERSION = 10;
 
+// Optional Schema 12 companion: already-admitted uploads remain protected even
+// when the shooting intake feature is no longer configured on restart.
+const SHOOTING_RETAINED_UPLOAD = 'studio_shooting_retained_upload';
+const SHOOTING_RETAINED_UPLOAD_SQL = `CREATE TABLE ${SHOOTING_RETAINED_UPLOAD} (
+  upload_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL
+) STRICT`;
+
+export function ensureStudioShootingRetentionSchema(db) {
+  const {version}=assertKnownSchema(db);
+  if(version<12)throw schemaError('STUDIO_SHOOTING_SCHEMA_REQUIRED','shooting retention requires Schema 12');
+  db.exec(SHOOTING_RETAINED_UPLOAD_SQL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS '));
+  assertObjectDefinition(db,'table',SHOOTING_RETAINED_UPLOAD,normalizeSchemaSql(SHOOTING_RETAINED_UPLOAD_SQL));
+}
+
 const V1_COLUMNS = Object.freeze({
   schedule_state: ['id', 'revision', 'updated_at', 'snapshot_json'],
   operations: ['operation_id', 'kind', 'response_json', 'created_at'],
@@ -1313,6 +1327,11 @@ function assertNoUnknownSchemaObjects(db, version) {
     for (const [type, definitions] of Object.entries(BUSINESS_SCHEDULING_DEFINITIONS)) {
       for (const name of Object.keys(definitions)) allowed.add(`${type}:${name}`);
     }
+  }
+
+  if(version>=12&&objectExists(db,'table',SHOOTING_RETAINED_UPLOAD)){
+    assertObjectDefinition(db,'table',SHOOTING_RETAINED_UPLOAD,normalizeSchemaSql(SHOOTING_RETAINED_UPLOAD_SQL));
+    allowed.add(`table:${SHOOTING_RETAINED_UPLOAD}`);
   }
 
   const unknown = db.prepare(`

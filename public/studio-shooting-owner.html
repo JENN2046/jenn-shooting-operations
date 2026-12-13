@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JSO 拍摄申请审核</title>
+<link rel="stylesheet" href="/manage.css?v=studio-owner-sky-r11">
+<link rel="stylesheet" href="/jso-graphite.css?v=owner-r11-restored">
+<link rel="stylesheet" href="./shooting-intake-review.css">
+<script src="/jso-owner-night-sky.js?v=20261203-r3" defer></script>
+<script type="module" src="./shooting-intake-review.js"></script></head>
+<body class="shooting-review">
+<canvas id="owner-night-sky" aria-hidden="true" hidden></canvas>
+<header id="jso-side-links"><a id="jso-studio-side" href="/manage/today">Jenn 摄影棚</a><div id="workbench-header-tools"><a id="jso-board-side" href="/board">拍摄看板</a></div></header>
+<main id="management-shell" data-authenticated="false">
+  <div class="manage-intro">
+    <div><p class="review-kicker">订单 / 申请审核</p><h1 id="workbench-title">拍摄申请审核</h1>
+    <p class="muted">审核只登记工单，不占档。正式排期仍在 JSO 管理台确认。</p></div>
+  </div>
+  <div id="management-toolbar">
+    <nav id="view-switch" aria-label="审核导航"><a href="/manage/orders">订单</a><a href="./shooting-intake-review" aria-current="page">拍摄申请审核</a></nav>
+    <div class="review-tools"><button type="button" id="refresh" class="secondary">刷新</button><button id="owner-sky-motion" type="button" class="secondary" hidden>暂停星空动效</button></div>
+  </div>
+  <p id="review-status" role="status" aria-live="polite"></p>
+  <div id="items"></div>
+  <nav aria-label="申请分页" class="review-tools">
+    <button type="button" id="review-previous" class="secondary" disabled>上一页</button>
+    <button type="button" id="review-next" class="secondary" disabled>下一页</button>
+  </nav>
+  <template id="approval">
+    <form class="review-controls">
+      <label>正式工单名称 <input name="name" required maxlength="120"></label>
+      <label>主要拍摄类型 <select name="subtype" required><option value="">请选择主图种</option><option>细节图</option><option>产品3D主图</option><option>功能图</option><option>场景</option><option>模特</option></select></label>
+      <label>交付总张数 <input name="count" type="number" min="1" max="999" placeholder="按成片填写，1–999" required></label>
+      <label>实际样品状态 <select name="sampleStatus" required>
+        <option value="">请核实后选择</option>
+        <option value="unavailable">未到齐或待核实</option>
+        <option value="inTransit">已确认运输中</option>
+        <option value="arrivedVerified">已核实全部到齐</option>
+      </select></label>
+      <label>灯光方案 <input name="lighting" required maxlength="120"></label>
+      <label>工单摘要 <input name="brief" required maxlength="100"></label>
+      <label class="review-consent"><input name="consent" type="checkbox" required>我确认登记这笔工单，不直接占档。</label>
+      <button class="review-submit" type="submit">确认登记</button>
+    </form>
+  </template>
+  <template id="delivery">
+    <form class="review-controls">
+      <label>颜色 <select name="color" required></select></label>
+      <label>新交付版本 <input name="version" type="number" min="1" max="999" readonly></label>
+      <label>公司共享盘路径 <input name="path" required maxlength="1000"></label>
+      <label class="review-consent"><input name="consent" type="checkbox" required>我确认成片可领取，并交给原提报人。</label>
+      <button class="review-submit" type="submit">登记可领取</button>
+    </form>
+  </template>
+</main></body></html>

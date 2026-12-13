@@ -463,6 +463,21 @@
       "invariant": "Board coordination preview accounts for real buffers and exposes no unauthenticated move or write."
     },
     {
+      "file": "studio-private-files.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Require service-owned private recovery files, SQLite sidecars and directories before use."
+    },
+    {
+      "file": "studio-query-restrictions.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Explicit overtime and split restrictions stay independent, persist by order, and never imply scheduling approval."
+    },
+    {
+      "file": "studio-scope-fidelity.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Explicit query bounds, split constraints and unsupported zones are never silently widened or guessed."
+    },
+    {
       "file": "kiosk-contract-v2.test.mjs",
       "lanes": [
         "compat"
@@ -948,6 +963,34 @@
         "compat"
       ],
       "invariant": "Whole file retained in current and compat for shared runtime and legacy obligations. acceptance creates canonical schedule, projections and one Outbox intent per item; partial acceptance is one-shot and stales competing drafts in the same transaction"
+    },
+    {
+      "file": "studio-shooting-delivery.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "Verified recipients receive only confirmed per-color shared-drive deliveries; unresolved recipient and transport state do not block later authorized deliveries or justify blind retries."
+    },
+    {
+      "file": "studio-shooting-flow.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "One synthetic order covers verified intake, reference attachment, owner approval and explicit scheduling, then partial and complete delivery."
+    },
+    {
+      "file": "studio-shooting-intake.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "Opt-in verified intake preserves receipts, attachment ownership and quotas, and owner-only approval without reserving a time slot."
+    },
+    {
+      "file": "studio-shooting-startup.test.mjs",
+      "lanes": [
+        "current"
+      ],
+      "invariant": "The current server starts the opt-in shooting flow in isolation without opening legacy coordination routes."
     },
     {
       "file": "test-lanes.test.mjs",
