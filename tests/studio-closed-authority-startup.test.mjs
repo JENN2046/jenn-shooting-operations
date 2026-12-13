@@ -61,3 +61,35 @@ test('default server entry mounts only explicit loopback authority for one pre-e
     assert.equal((await fetch(base+path)).status,404);
   assert.equal((await fetch(base+'/api/v3/studio-coordination/matter',{method:'POST'})).status,404);
 });
+
+test('controlled owner recovery is explicit, digest-bound and separate from closed authority',async t=>{
+  const {writeFileSync}=await import('node:fs');
+  const {recoveryBinding}=await import('../src/studio-authority-startup.mjs');
+  const {runtimeConfigDigest}=await import('../src/g3-core-startup-acceptance.mjs');
+  const dir=mkdtempSync(join(tmpdir(),'studio-binding-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  seedClosedStudio(dir);
+  const file=join(dir,'recovery.json'),coreKeyFile=join(dir,'core.key');
+  writeFileSync(coreKeyFile,'X'.repeat(43),{mode:0o600});
+  const config={origin:'https://owner.invalid',coreOrigin:'http://127.0.0.1:45110',
+    storageId:'fixture-store',filename:join(dir,'studio.sqlite'),authorityKeyFile:join(dir,'authority.key'),
+    coreKeyFile,grants:[{subject:'synthetic',orderId:'fixture-id'}]};
+  const save=value=>writeFileSync(file,JSON.stringify(value),{mode:0o600});
+  const env={HOST:'127.0.0.1',JSO_PUBLIC_BOARD:'enabled',JSO_BUSINESS_RUNTIME:'enabled',JSO_STUDIO_RECOVERY_FILE:file};
+  assert.equal(recoveryBinding({}),null);
+  save(config);
+  const bound=runtimeConfigDigest(env);
+  assert.ok(recoveryBinding(env));
+  for(const override of [{HOST:'0.0.0.0'},{JSO_BUSINESS_RUNTIME:'disabled'},{JSO_PUBLIC_BOARD:'disabled'},
+    {JSO_STUDIO_AUTHORITY_MODE:'closed',JSO_STUDIO_AUTHORITY_DB:config.filename,
+     JSO_STUDIO_AUTHORITY_KEY_FILE:config.authorityKeyFile,JSO_STUDIO_AUTHORITY_MATTER:matter}]){
+    assert.throws(()=>recoveryBinding({...env,...override}),/STUDIO_RECOVERY_CONFIG_INVALID/);
+  }
+  for(const override of [{coreOrigin:'https://offhost.invalid'},{grants:[]},{grants:[{subject:'*',orderId:'*'}]},
+    {filename:'relative.sqlite'},{coreKeyFile:join(dir,'missing')},{newScope:true}]){
+    save({...config,...override});
+    assert.throws(()=>recoveryBinding(env),/STUDIO_RECOVERY_CONFIG_INVALID/);
+  }
+  save({...config,grants:[{subject:'synthetic',orderId:'different'}]});
+  assert.notEqual(runtimeConfigDigest(env),bound);
+});

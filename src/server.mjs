@@ -1,4 +1,4 @@
-import {closedStudioAuthorityConfig,openClosedStudioAuthority} from './studio-authority-startup.mjs';
+import {closedStudioAuthorityConfig,openClosedStudioAuthority,recoveryBinding,openStudioRecovery} from './studio-authority-startup.mjs';
 import {kakaBoardConfig,openKakaBoardFromEnv} from './kaka-board-startup-r1.mjs';
 import {createBrowserSessionOptionsFromEnv,requireBrowserSessionRuntime,browserSessionConfigDigest} from './browser-session-v1.mjs';
 import {createOwnerFieldV1} from './owner-field-v1.mjs';
@@ -211,6 +211,7 @@ export function createOperationsServer({
   }
   const kakaBoardEnabled=Boolean(kakaBoardConfig(process.env));
   if(browserSessionRuntime)requireBrowserSessionRuntime(browserSessionRuntime,process.env);
+  const requestedRecovery=recoveryBinding(process.env);
   const startup = assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   const coreAccepted = startup.reason === 'PROSPECTIVE_CORE_ACCEPTANCE';
   if(coreAccepted&&(Boolean(browserSessionRuntime)!==Boolean(browserSessionConfigDigest(process.env))||(startup.prepared&&browserSessionRuntime)))throw Error('G3_CORE_ACCEPTANCE_BROWSER_SESSION_CONFIG');
@@ -281,15 +282,23 @@ export function createOperationsServer({
         clock: effectiveClock,
         allowedBriefHosts: schedulingAllowedBriefHosts,
       });
-  let boundary,kakaBoardRuntime,studioAuthority;
+  let boundary,kakaBoardRuntime,studioAuthority,studioRecovery;
   try {
+    const recovery=recoveryBinding(process.env);
+    if(recovery?.digest!==requestedRecovery?.digest)throw Error('STUDIO_RECOVERY_CONFIG_CHANGED');
+    if(recovery){
+      if(studioAuthorityConfig||startup.prepared||writeAdmissionControl.isDisabled()||!publicBoardEnabled||!scheduling||
+        !store.db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get())
+        throw Error('STUDIO_RECOVERY_BINDING_REQUIRED');
+      studioRecovery=openStudioRecovery(recovery,store.db,effectiveClock,databasePath);
+    }
     if(studioAuthorityConfig)studioAuthority=openClosedStudioAuthority(studioAuthorityConfig,store.db,effectiveClock);
     boundary = conversationBoundaryFactory?.({store,ownerAuthenticate:schedulingAuthenticate,clock:effectiveClock});
     if(kakaBoardEnabled&&!startup.prepared)kakaBoardRuntime=openKakaBoardFromEnv(process.env,{store,databasePath,clock:effectiveClock,authenticateOperator:request=>{
       if(browserSessionRuntime?.hasCookie(request)){const guard=browserSessionRuntime.checkWrite(request);return guard.ok?guard.principal:null;}
       return schedulingAuthenticate?.(request);
     }});
-  } catch (error) { try{studioAuthority?.close();}finally{store.close();} throw error; }
+  } catch (error) { try{studioRecovery?.close();studioAuthority?.close();}finally{store.close();} throw error; }
   const app = createHttpApp({
     store,
     tokens,
@@ -299,6 +308,8 @@ export function createOperationsServer({
     conversationBoundary: boundary,
     kakaBoardRuntime,
     closedStudioAuthority:studioAuthority?.handle,
+    studioCoordinationEnabled:Boolean(studioRecovery),
+    studioCoordinationRuntime:studioRecovery,
     browserSessionRuntime,
     ownerField:browserSessionRuntime?createOwnerFieldV1({store,runtime:browserSessionRuntime,clock:effectiveClock}):null,
     publicBoardEnabled,
@@ -308,7 +319,7 @@ export function createOperationsServer({
   const lifecycle=createDrainingHttpServer({handler:app,timeoutMs:shutdownTimeoutMs,
     onEvent:shutdownObserver,
     onDrain:()=>{if(cleanupTimer)clearInterval(cleanupTimer);},
-    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{studioAuthority?.close();}finally{store.close();}}},
+    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{studioRecovery?.close();studioAuthority?.close();}finally{store.close();}}},
   });
   const server=lifecycle.server;
   cleanupTimer = !coreAccepted && cleanupIntervalMs > 0

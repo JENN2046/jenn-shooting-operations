@@ -49,7 +49,7 @@ function validate(b) {
 }
 
 // Shared execution-time authorization. It never writes or dispatches a Work.
-export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date.now,validOrder,onlyMatterId,investigation}) {
+export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date.now,validOrder,onlyMatterId,investigation,recoveryOnly}) {
   if(!trustedKey.test(authorityKey||'')||(onlyMatterId!==undefined&&!uuid.test(onlyMatterId)))
     throw Error('STUDIO_AUTHORITY_BINDING_REQUIRED');
   const lookup=db.prepare(`SELECT m.* FROM studio_matter m JOIN studio_collaborator c ON m.subject=c.subject
@@ -64,6 +64,7 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
           const result=await investigation.probe(b);
           send(res,200,result);return true;
         }
+        if(recoveryOnly)throw fail(404,'NOT_FOUND');
         if(!exact(b,'requestId')||typeof b.requestId!=='string'||!uuid.test(b.requestId))throw fail(400,'STUDIO_INPUT_INVALID');
         if(onlyMatterId&&b.requestId!==onlyMatterId)throw fail(403,'STUDIO_AUTHORITY_REVOKED');
         const row=lookup.get(b.requestId);
@@ -92,7 +93,7 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
 
 // This adapter only sees verified identities from server-side provisioning, never from a chat or request payload.
 export function createStudioCoordinationRuntime({filename,origin,orderDb,core,authorityKey,
-  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false,enableRecovery=false}) {
+  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false,enableRecovery=false,recoveryOnly=false}) {
   const site=new URL(origin);
   if(site.origin!==origin||!(site.protocol==='https:'||allowLoopback&&site.protocol==='http:'&&site.hostname==='127.0.0.1')||
     !trustedKey.test(authorityKey||'')||!['submit','receipt'].every(name=>typeof core?.[name]==='function'))throw Error('STUDIO_RUNTIME_BINDING_REQUIRED');
@@ -108,8 +109,8 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
   const investigation=enableDecisions&&enableRecovery===true&&typeof core.investigate==='function'
     ?studioInvestigation({db,core,clock}):null;
-  const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder,investigation});
-  const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder,investigation}):null;
+  const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder,investigation,recoveryOnly});
+  const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder,investigation,recoveryOnly}):null;
   const needSession=(req,expectedSubject)=>{
     const identity=db.prepare(`SELECT s.subject,c.label FROM studio_session s JOIN studio_collaborator c ON s.subject=c.subject
       WHERE s.hash=? AND s.expires>? AND c.revoked=0`).get(cookie(req),clock());
@@ -143,6 +144,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
       if(!decisions){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
       try{
         const [action,id,...extra]=url.pathname.slice(ownerRoot.length).split('/');
+        if(recoveryOnly&&!['queue','review','reconcile'].includes(action))throw fail(404,'NOT_FOUND');
         const reconcile=investigation&&action==='reconcile';
         const write=Boolean(reconcile)||['preview','confirm'].includes(action);
         if(url.search||extra.length||(!reconcile&&!['queue','review','preview','confirm'].includes(action))||
@@ -166,6 +168,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     }
     const action=url.pathname.slice(root.length+1);
     if(await authorize(req,res,url))return true;
+    if(recoveryOnly)return false;
     if(!url.pathname.startsWith(root+'/')||!['colleague','redeem','matter','matters'].includes(action))return false;
     try{
       if(req.method==='GET'&&action==='colleague'&&!url.search){
@@ -243,6 +246,7 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_COORDINATION_UNAVAILABLE'});}
     return true;
   }
+  if(recoveryOnly)return {handle,recoveryOnly:true,decisionsEnabled:true,close(){investigation?.close();db.close();}};
   return {handle,issueVerifiedInvite,revoke,decisionsEnabled:Boolean(decisions),close(){investigation?.close();db.close();}};
 }
 

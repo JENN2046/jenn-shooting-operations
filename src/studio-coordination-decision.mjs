@@ -14,7 +14,7 @@ const receiptReader=createTrustedPrincipal({subjectId:'studio-receipt-reader',ro
 export const canDecideStudio=principal=>principal?.role==='administrator'&&
   authorizeCapability({principal,capability:'administer',resourceId}).allowed;
 
-export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,investigation}) {
+export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,investigation,recoveryOnly}) {
   db.exec(`CREATE TABLE IF NOT EXISTS studio_decision(version TEXT PRIMARY KEY,matter_id TEXT NOT NULL REFERENCES studio_matter(id),
     actor TEXT NOT NULL, proof TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('preview','superseded','pending','blocked')),
     created INTEGER NOT NULL) STRICT;
@@ -36,6 +36,12 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,inv
   function activeDigest(){
     return orders.prepare(`SELECT c.config_digest FROM scheduling_active_config a
       JOIN scheduling_config_versions c ON c.config_version=a.config_version WHERE a.id=1`).get()?.config_digest;
+  }
+  function allowedRecovery(row,principal){
+    const decision=latest(row.id);
+    if(decision?.state!=='pending'||decision.actor!==principal.subjectId||!activeColleague(row))return false;
+    const proof=JSON.parse(decision.proof);
+    return Boolean(proof.orderId&&validOrder(row.subject,proof.orderId));
   }
   async function preparedAdvice(id) {
     try{
@@ -80,6 +86,7 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,inv
         live.actor!==saved.actor||live.state!=='pending'||live.proof!==saved.proof||
         matterById(row.id)?.payload!==row.payload)throw error(403,'STUDIO_INVESTIGATION_FORBIDDEN');
       checkMatter(row,body);
+      if(recoveryOnly&&!allowedRecovery(row,principal))throw error(403,'STUDIO_INVESTIGATION_FORBIDDEN');
     };
     guard();
     const p=JSON.parse(saved.proof);
@@ -225,13 +232,14 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,inv
     async owner({action,id,input,principal,agent,stillAuthorized,reauthorize}) {
       if(!canDecideStudio(principal))throw error(403,'STUDIO_OWNER_REQUIRED');
       if(!agent||typeof core.review!=='function')throw error(503,'STUDIO_DECISION_UNAVAILABLE');
-      if(action==='queue')return {ok:true,matters:db.prepare(`SELECT m.id,m.payload,m.submitted_as FROM studio_matter m
-        ORDER BY m.created DESC,m.rowid DESC LIMIT 25`).all().map(m=>{
+      if(action==='queue')return {ok:true,matters:db.prepare(`SELECT m.id,m.payload,m.submitted_as,m.subject FROM studio_matter m
+        ORDER BY m.created DESC,m.rowid DESC LIMIT 25`).all()
+        .filter(m=>!recoveryOnly||allowedRecovery(m,principal)).map(m=>{
         const {kind,startsAt,urgency}=JSON.parse(m.payload);
         return {id:m.id,submitter:m.submitted_as,kind,startsAt,urgency,...readResult(m.id,agent)};
       })};
       const row=matterById(id);
-      if(!row)throw error(404,'STUDIO_MATTER_NOT_FOUND');
+      if(!row||recoveryOnly&&!allowedRecovery(row,principal))throw error(404,'STUDIO_MATTER_NOT_FOUND');
       const body=JSON.parse(row.payload),args={row,body,principal,agent,input,stillAuthorized,reauthorize};
       if(action==='confirm')return confirmMatter(args);
       if(action==='reconcile'&&investigation){
@@ -242,13 +250,13 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,inv
         if(!await preparedAdvice(id))throw error(409,'STUDIO_KAKA_NOT_READY');
         return previewMatter(args);
       }
-      const advice=await preparedAdvice(id),saved=latest(id);
+      const advice=recoveryOnly?null:await preparedAdvice(id),saved=latest(id);
       if(!stillAuthorized())throw error(403,'STUDIO_OWNER_REQUIRED');
       const mine=investigation&&saved?.state==='pending'&&saved.actor===principal.subjectId;
       const current=mine?investigation.report(investigationContext(args,saved.version)):readResult(id,agent);
       return {ok:true,matter:{id,submitter:row.submitted_as,...body},advice,
         ...(investigation&&{recoveryEnabled:true}),
-        ...(mine&&current.recovery.waiting&&{resumeVersion:saved.version}),
+        ...(mine&&(current.recovery.waiting||recoveryOnly&&!current.recovery.order&&current.recovery.status!=='exhausted')&&{resumeVersion:saved.version}),
         ...(saved?.state==='preview'&&{preview:view(saved,JSON.parse(saved.proof))}),...current};
     }
   };

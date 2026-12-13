@@ -127,7 +127,7 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
       if(check.trace==='later_change')card.append(node('p','已查到这场拍摄后续的改期回执。保留最新安排。'));
       if(check.currentWindow)card.append(node('p','当前场次 · '+windowLabel(check.currentWindow)));
       if(check.changedSinceCheck)card.append(node('p','核对后记录已有变化，以上为重新查询的结果。'));
-      if(check.status!=='exhausted'&&check.waiting&&r.resumeVersion){
+      if(check.status!=='exhausted'&&r.resumeVersion){
         card.append(button('继续核对原操作',()=>run(async()=>{
           await api(apiRoot+'reconcile/'+m.id,{version:r.resumeVersion});
           if(current===r)await review(m.id);
