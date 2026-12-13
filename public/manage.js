@@ -341,7 +341,7 @@ async function enableStudioOwner(){
   if(identity!==state?.principal)return;
   if(shootingReview)shootingReview.hidden=!(browserSession.authenticated&&profile.studioShooting);
   if(!profile.studioCoordinationDecision)return;
-  const {bindStudioOwner}=await import('./studio-owner.js?v=studio-coordination-r2');
+  const {bindStudioOwner}=await import('./studio-owner.js?v=studio-continuity-r2');
   if(identity!==state?.principal)return;
   studioOwner=bindStudioOwner({api,work,local,refresh,orders:()=>state?.orderFacts||[],
     readyOrders:()=>state?.dailyOperations?.readyUnscheduledOrders||[]});studioOwner.enable();

@@ -24,6 +24,7 @@ export function seedClosedStudio(dir) {
   const date=tomorrow.toISOString().slice(0,10),startsAt=date+'T05:30:00.000Z';
   const key=randomBytes(32).toString('base64url');
   writeFileSync(join(dir,'authority.key'),key+'\n',{mode:0o600});
+  writeFileSync(join(dir,'schedule.sqlite'),'',{flag:'wx',mode:0o600});
   const orderDb=new DatabaseSync(join(dir,'schedule.sqlite'));
   orderDb.exec('PRAGMA foreign_keys=ON;');
   initializeWritableSchema(orderDb);

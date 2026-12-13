@@ -463,6 +463,11 @@
       "invariant": "Board coordination preview accounts for real buffers and exposes no unauthenticated move or write."
     },
     {
+      "file": "studio-private-files.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Require service-owned private recovery files, SQLite sidecars and directories before use."
+    },
+    {
       "file": "studio-query-restrictions.test.mjs",
       "lanes": ["current"],
       "invariant": "Explicit overtime and split restrictions stay independent, persist by order, and never imply scheduling approval."

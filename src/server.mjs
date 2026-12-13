@@ -1,5 +1,7 @@
 import {openStudioShootingRuntime} from './studio-shooting-startup.mjs';
-import {closedStudioAuthorityConfig,openClosedStudioAuthority} from './studio-authority-startup.mjs';
+import {checkStudioDatabase} from './studio-private-files.mjs';
+import {sqliteFilenamePath} from './sqlite-file-identity.mjs';
+import {closedStudioAuthorityConfig,openClosedStudioAuthority,recoveryBinding,openStudioRecovery} from './studio-authority-startup.mjs';
 import {kakaBoardConfig,openKakaBoardFromEnv} from './kaka-board-startup-r1.mjs';
 import {createBrowserSessionOptionsFromEnv,requireBrowserSessionRuntime,browserSessionConfigDigest} from './browser-session-v1.mjs';
 import {createOwnerFieldV1} from './owner-field-v1.mjs';
@@ -213,6 +215,8 @@ export function createOperationsServer({
   }
   const kakaBoardEnabled=Boolean(kakaBoardConfig(process.env));
   if(browserSessionRuntime)requireBrowserSessionRuntime(browserSessionRuntime,process.env);
+  const requestedRecovery=recoveryBinding(process.env);
+  if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
   const startup = assertG3AuthorityReconciliationStartupAllowed({ databasePath });
   const coreAccepted = startup.reason === 'PROSPECTIVE_CORE_ACCEPTANCE';
   if(studioShootingConfig&&(startup.prepared||!schedulingAuthenticate))throw Error('STUDIO_SHOOTING_WRITABLE_STARTUP_REQUIRED');
@@ -284,8 +288,21 @@ export function createOperationsServer({
         clock: effectiveClock,
         allowedBriefHosts: schedulingAllowedBriefHosts,
       });
-  let boundary,kakaBoardRuntime,studioAuthority,studioShootingRuntime;
+  let boundary,kakaBoardRuntime,studioAuthority,studioRecovery,studioShootingRuntime;
+  function closeStudio(){
+    try{studioShootingRuntime?.close();}
+    finally{try{studioRecovery?.close();}finally{studioAuthority?.close();}}
+  }
   try {
+    if(requestedRecovery||studioAuthorityConfig)checkStudioDatabase(sqliteFilenamePath(databasePath));
+    const recovery=recoveryBinding(process.env);
+    if(recovery?.digest!==requestedRecovery?.digest)throw Error('STUDIO_RECOVERY_CONFIG_CHANGED');
+    if(recovery){
+      if(studioAuthorityConfig||startup.prepared||writeAdmissionControl.isDisabled()||!publicBoardEnabled||!scheduling||
+        !store.db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get())
+        throw Error('STUDIO_RECOVERY_BINDING_REQUIRED');
+      studioRecovery=openStudioRecovery(recovery,store.db,effectiveClock,databasePath);
+    }
     if(studioAuthorityConfig)studioAuthority=openClosedStudioAuthority(studioAuthorityConfig,store.db,effectiveClock);
     if(studioShootingConfig) {
       if (!store.db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()) throw Error('STUDIO_SHOOTING_SCHEMA12_REQUIRED');
@@ -296,7 +313,7 @@ export function createOperationsServer({
       if(browserSessionRuntime?.hasCookie(request)){const guard=browserSessionRuntime.checkWrite(request);return guard.ok?guard.principal:null;}
       return schedulingAuthenticate?.(request);
     }});
-  } catch (error) { try{studioShootingRuntime?.close();}finally{try{studioAuthority?.close();}finally{store.close();}} throw error; }
+  } catch (error) { try{closeStudio();}finally{store.close();} throw error; }
   const app = createHttpApp({
     store,
     tokens,
@@ -306,6 +323,8 @@ export function createOperationsServer({
     conversationBoundary: boundary,
     kakaBoardRuntime,
     closedStudioAuthority:studioAuthority?.handle,
+    studioCoordinationEnabled:Boolean(studioRecovery),
+    studioCoordinationRuntime:studioRecovery,
     studioShootingRuntime,
     browserSessionRuntime,
     ownerField:browserSessionRuntime?createOwnerFieldV1({store,runtime:browserSessionRuntime,clock:effectiveClock}):null,
@@ -316,7 +335,7 @@ export function createOperationsServer({
   const lifecycle=createDrainingHttpServer({handler:app,timeoutMs:shutdownTimeoutMs,
     onEvent:shutdownObserver,
     onDrain:()=>{if(cleanupTimer)clearInterval(cleanupTimer);},
-    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{studioShootingRuntime?.close();}finally{try{studioAuthority?.close();}finally{store.close();}}}},
+    closeResources:()=>{if(cleanupTimer)clearInterval(cleanupTimer);try{kakaBoardRuntime?.close();}finally{try{closeStudio();}finally{store.close();}}},
   });
   const server=lifecycle.server;
   cleanupTimer = !coreAccepted && cleanupIntervalMs > 0

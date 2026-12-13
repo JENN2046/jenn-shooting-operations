@@ -1,6 +1,6 @@
 import {kakaBoardConfigDigest} from './kaka-board-startup-r1.mjs';
 import {browserSessionConfigDigest} from './browser-session-v1.mjs';
-import {closedStudioAuthorityBinding} from './studio-authority-startup.mjs';
+import {closedStudioAuthorityBinding,recoveryBinding} from './studio-authority-startup.mjs';
 import { createHash } from 'node:crypto';
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -105,6 +105,8 @@ export function runtimeConfigDigest(env = process.env, version = 4) {
   if(kaka){need(version===5,'KAKA_R5_REQUIRED');values.kakaBoard=kaka;}
   const studioAuthority=closedStudioAuthorityBinding(env);
   if(studioAuthority)values.closedStudioAuthority=studioAuthority;
+  const recovery=recoveryBinding(env);
+  if(recovery)values.studioRecovery={file:env.JSO_STUDIO_RECOVERY_FILE,digest:recovery.digest};
   return digest(canonical(values));
 }
 export function validateCoreRecord(record, { now = Date.now() } = {}) {

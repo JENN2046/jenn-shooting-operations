@@ -1,8 +1,10 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
+import {checkStudioDatabase} from './studio-private-files.mjs';
 import {readFileSync} from 'node:fs';
 import {readStudioAvailability} from './studio-coordination-read.mjs';
 import {readKakaOrderFacts} from './kaka-board-r1a.mjs';
+import {studioInvestigation} from './studio-investigation.mjs';
 import {createStudioDecisionRuntime} from './studio-coordination-decision.mjs';
 import {createStudioShootingIntake} from './studio-shooting-intake.mjs';
 import {createStudioShootingReview} from './studio-shooting-review.mjs';
@@ -52,7 +54,7 @@ function validate(b) {
 }
 
 // Shared execution-time authorization. It never writes or dispatches a Work.
-export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date.now,validOrder,onlyMatterId}) {
+export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date.now,validOrder,onlyMatterId,investigation,recoveryOnly}) {
   if(!trustedKey.test(authorityKey||'')||(onlyMatterId!==undefined&&!uuid.test(onlyMatterId)))
     throw Error('STUDIO_AUTHORITY_BINDING_REQUIRED');
   const lookup=db.prepare(`SELECT m.* FROM studio_matter m JOIN studio_collaborator c ON m.subject=c.subject
@@ -63,6 +65,11 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
         !serviceKey(req.headers.authorization,authorityKey)){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
       try{
         const b=await json(req);
+        if(investigation&&!onlyMatterId&&exact(b,'requestId','version','grant','action')){
+          const result=await investigation.probe(b);
+          send(res,200,result);return true;
+        }
+        if(recoveryOnly)throw fail(404,'NOT_FOUND');
         if(!exact(b,'requestId')||typeof b.requestId!=='string'||!uuid.test(b.requestId))throw fail(400,'STUDIO_INPUT_INVALID');
         if(onlyMatterId&&b.requestId!==onlyMatterId)throw fail(403,'STUDIO_AUTHORITY_REVOKED');
         const row=lookup.get(b.requestId);
@@ -91,21 +98,27 @@ export function createStudioAuthorityHandler({db,orderDb,authorityKey,clock=Date
 
 // This adapter only sees verified identities from server-side provisioning, never from a chat or request payload.
 export function createStudioCoordinationRuntime({filename,origin,orderDb,core,authorityKey,
-  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false,shootingIntake=null}) {
+  allowLoopback=false,clock=Date.now,mayUseOrder=()=>false,enableDecisions=false,enableRecovery=false,recoveryOnly=false,shootingIntake=null}) {
   const site=new URL(origin);
   if(site.origin!==origin||!(site.protocol==='https:'||allowLoopback&&site.protocol==='http:'&&site.hostname==='127.0.0.1')||
     !trustedKey.test(authorityKey||'')||!['submit','receipt'].every(name=>typeof core?.[name]==='function'))throw Error('STUDIO_RUNTIME_BINDING_REQUIRED');
+  if(recoveryOnly&&shootingIntake)throw Error('STUDIO_RECOVERY_SCOPE_CONFLICT');
   if (shootingIntake && typeof shootingIntake.writeAdmission !== 'function') throw Error('STUDIO_SHOOTING_WRITE_GUARD_REQUIRED');
   if (shootingIntake?.enableReview===true && (typeof shootingIntake.ownerSubjectId!=='string' ||
     !shootingIntake.ownerSubjectId.trim() || shootingIntake.ownerSubjectId.length>160)) throw Error('STUDIO_SHOOTING_OWNER_BINDING_REQUIRED');
+  const fileBacked=filename!==':memory:';
+  if(fileBacked)checkStudioDatabase(filename,{create:!recoveryOnly});
   const db=new DatabaseSync(filename);
-  db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-    CREATE TABLE IF NOT EXISTS studio_collaborator(subject TEXT PRIMARY KEY, label TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_invite(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_session(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
-    CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
-      payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
-    CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
+  try{
+    db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS studio_collaborator(subject TEXT PRIMARY KEY, label TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_invite(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_session(hash TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject), expires INTEGER NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS studio_matter(id TEXT PRIMARY KEY, subject TEXT NOT NULL REFERENCES studio_collaborator(subject),
+        payload TEXT NOT NULL, submitted_as TEXT NOT NULL, created INTEGER NOT NULL) STRICT;
+      CREATE INDEX IF NOT EXISTS studio_matter_person_history ON studio_matter(subject,created DESC,id DESC);`);
+    if(fileBacked)checkStudioDatabase(filename);
+  }catch(e){db.close();throw e;}
   const intake = shootingIntake && createStudioShootingIntake({db,clock,
     writeAdmission:shootingIntake.writeAdmission, mayAttach:shootingIntake.mayAttach,
     uploadStore:shootingIntake.uploadStore});
@@ -121,8 +134,10 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     ? shootingIntake.channelStatusSubject : null;
   const validOrder=(subject,orderId)=>orderId===null||mayUseOrder(subject,orderId)===true&&
     Boolean(orderDb.prepare("SELECT 1 FROM requests_v2 WHERE id=? AND request_lifecycle='open'").get(orderId));
-  const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder});
-  const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder}):null;
+  const investigation=enableDecisions&&enableRecovery===true&&typeof core.investigate==='function'
+    ?studioInvestigation({db,core,clock}):null;
+  const authorize=createStudioAuthorityHandler({db,orderDb,authorityKey,clock,validOrder,investigation,recoveryOnly});
+  const decisions=enableDecisions?createStudioDecisionRuntime({db,orders:orderDb,clock,core,validOrder,investigation,recoveryOnly}):null;
   const needSession=(req,expectedSubject)=>{
     const identity=db.prepare(`SELECT s.subject,c.label FROM studio_session s JOIN studio_collaborator c ON s.subject=c.subject
       WHERE s.hash=? AND s.expires>? AND c.revoked=0`).get(cookie(req),clock());
@@ -237,20 +252,31 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
       if(!decisions){send(res,404,{ok:false,code:'NOT_FOUND'});return true;}
       try{
         const [action,id,...extra]=url.pathname.slice(ownerRoot.length).split('/');
-        const write=['preview','confirm'].includes(action);
-        if(url.search||extra.length||!['queue','review','preview','confirm'].includes(action)||
+        if(recoveryOnly&&!['queue','review','reconcile'].includes(action))throw fail(404,'NOT_FOUND');
+        const reconcile=investigation&&action==='reconcile';
+        const write=Boolean(reconcile)||['preview','confirm'].includes(action);
+        if(url.search||extra.length||(!reconcile&&!['queue','review','preview','confirm'].includes(action))||
           (write?req.method!=='POST':req.method!=='GET')||(action==='queue'?id!==undefined:!uuid.test(id||'')))
           throw fail(404,'NOT_FOUND');
         if(write&&req.headers.origin!==origin)throw fail(403,'STUDIO_ORIGIN_REQUIRED');
         const input=write?await json(req):null, principal=await authenticateOwner?.(req);
         if(!principal)throw fail(401,'STUDIO_OWNER_REQUIRED');
-        const value=await decisions.owner({action,id,input,principal,agent,stillAuthorized:()=>isCurrentOwner?.(principal,write)===true});
+        const reauthorize=async()=>{
+          const live=await authenticateOwner?.(req);
+          if(!live||live.role!==principal.role||live.subjectId!==principal.subjectId||
+            !live.resourceIds?.includes('Jenn')||isCurrentOwner?.(live,write)!==true)
+            throw fail(403,'STUDIO_OWNER_REQUIRED');
+        };
+        const value=await decisions.owner({action,id,input,principal,agent,reauthorize,
+          stillAuthorized:()=>isCurrentOwner?.(principal,write)===true});
+        if(investigation&&value.recovery)await reauthorize();
         send(res,200,value);
       }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_DECISION_UNAVAILABLE'});}
       return true;
     }
     const action=url.pathname.slice(root.length+1);
     if(await authorize(req,res,url))return true;
+    if(recoveryOnly)return false;
     if (url.pathname === root+'/shooting-intake.css') {
       if (!intake || !shootingIntake.uploadStore || req.method!=='GET' || url.search) return false;
       const content=readFileSync(new URL('../public/studio-shooting-intake.css',import.meta.url));
@@ -397,19 +423,28 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     }catch(e){send(res,e.status||503,{ok:false,code:e.status?e.code:'STUDIO_COORDINATION_UNAVAILABLE'});}
     return true;
   }
-  return {handle,issueVerifiedInvite,revoke,...(shootingDelivery&&{sendShootingDelivery:shootingDelivery.sendNext}),decisionsEnabled:Boolean(decisions),close:()=>db.close()};
+  if(recoveryOnly)return {handle,recoveryOnly:true,decisionsEnabled:true,close(){investigation?.close();db.close();}};
+  return {handle,issueVerifiedInvite,revoke,...(shootingDelivery&&{sendShootingDelivery:shootingDelivery.sendNext}),decisionsEnabled:Boolean(decisions),close(){investigation?.close();db.close();}};
 }
 
 export function createStudioCoordinationCoreClient({origin,credential,storageId}) {
   const url=new URL(origin);
   if(url.origin!==origin||!(url.protocol==='https:'||url.protocol==='http:'&&url.hostname==='127.0.0.1')||!trustedKey.test(credential||'')||!id.test(storageId||''))throw Error('STUDIO_CORE_BINDING_REQUIRED');
-  async function command(action,requestId){
+  async function command(action,requestId,extra){
     const res=await fetch(origin+'/internal/core/studio-coordination/'+action,{method:'POST',redirect:'error',
-      signal:AbortSignal.timeout(4000),headers:{authorization:'Bearer '+credential,'content-type':'application/json',
-        'x-vcp-core-storage-id':storageId},body:JSON.stringify({requestId})});
-    if(!res.ok)throw Error('STUDIO_CORE_UNAVAILABLE');
+      signal:AbortSignal.timeout(action==='investigate'?14500:4000),headers:{authorization:'Bearer '+credential,'content-type':'application/json',
+        'x-vcp-core-storage-id':storageId},body:JSON.stringify({requestId,...extra})});
+    if(!res.ok){
+      if(action==='investigate'&&res.status===409){
+        const reason=await res.json().catch(()=>null);
+        if(reason?.code==='INVESTIGATION_BUDGET_EXHAUSTED')
+          throw Object.assign(Error(reason.code),{code:reason.code});
+      }
+      throw Error('STUDIO_CORE_UNAVAILABLE');
+    }
     const result=await res.json();
-    return action==='review'?result.review:result.receipt;
+    return action==='investigate'?result.investigation:action==='review'?result.review:result.receipt;
   }
-  return {submit:id=>command('submit',id),receipt:id=>command('receipt',id),review:id=>command('review',id)};
+  return {submit:id=>command('submit',id),receipt:id=>command('receipt',id),review:id=>command('review',id),
+    investigate:(id,version,grant)=>command('investigate',id,{version,grant})};
 }

@@ -14,7 +14,7 @@ const receiptReader=createTrustedPrincipal({subjectId:'studio-receipt-reader',ro
 export const canDecideStudio=principal=>principal?.role==='administrator'&&
   authorizeCapability({principal,capability:'administer',resourceId}).allowed;
 
-export function createStudioDecisionRuntime({db,orders,clock,core,validOrder}) {
+export function createStudioDecisionRuntime({db,orders,clock,core,validOrder,investigation,recoveryOnly}) {
   db.exec(`CREATE TABLE IF NOT EXISTS studio_decision(version TEXT PRIMARY KEY,matter_id TEXT NOT NULL REFERENCES studio_matter(id),
     actor TEXT NOT NULL, proof TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('preview','superseded','pending','blocked')),
     created INTEGER NOT NULL) STRICT;
@@ -37,23 +37,33 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder}) {
     return orders.prepare(`SELECT c.config_digest FROM scheduling_active_config a
       JOIN scheduling_config_versions c ON c.config_version=a.config_version WHERE a.id=1`).get()?.config_digest;
   }
+  function allowedRecovery(row,principal){
+    const decision=latest(row.id);
+    if(decision?.state!=='pending'||decision.actor!==principal.subjectId||!activeColleague(row))return false;
+    const proof=JSON.parse(decision.proof);
+    return Boolean(proof.orderId&&validOrder(row.subject,proof.orderId));
+  }
   async function preparedAdvice(id) {
     try{
       const record=await core.review(id);
       return record?.state==='completed'&&typeof record.advice==='string'&&record.advice.trim()?record.advice.slice(0,6000):null;
     }catch{return null;}
   }
-  function readResult(id,agent) {
+  function readResult(id,agent,verified) {
     const row=latest(id);
     if(row?.state==='blocked')return {state:'needs_repreview'};
     if(row?.state!=='pending')return null;
     const p=JSON.parse(row.proof);
     let result;
     try{result=agent.readReceipt({principal:receiptReader,command:{operationId:p.operationId}});}catch{return {state:'decision_unknown'};}
-    if(!result.ok)return {state:'decision_unknown'};
+    if(!result?.ok||!result.receipt)return {state:'decision_unknown'};
     const r=result.receipt;
     if(p.kind==='move'){
       const digest=normalizeScheduleRescheduleCommandV1(p.command).commandDigest;
+      if(investigation&&!orders.prepare(`SELECT 1 FROM schedule_reschedule_operations
+        WHERE operation_id=? AND actor_id=? AND command_digest=? AND schedule_item_id=? AND resource_id=?
+        AND EXISTS(SELECT 1 FROM json_each(receipt_json,'$.requestIds') WHERE value=?)`)
+        .get(p.operationId,row.actor,digest,p.command.scheduleItemId,resourceId,p.orderId))return {state:'decision_unknown'};
       if(result.kind!=='reschedule'||r.operationId!==p.operationId||r.resourceId!==resourceId||r.commandDigest!==digest||
         r.scheduleItemId!==p.command.scheduleItemId||r.after?.plannedStart!==p.after.start||r.after?.plannedEnd!==p.after.end)return {state:'decision_unknown'};
     }else{
@@ -61,7 +71,73 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder}) {
       if(result.kind!=='proposalDecision'||r.decisionId!==p.operationId||r.proposalId!==d.proposalId||r.decisionType!==d.decisionType||
         r.adoptedItems?.length!==1||r.adoptedItems[0].proposalItemId!==d.selectedProposalItemIds[0])return {state:'decision_unknown'};
     }
+    if(verified){
+      verified.itemId=p.kind==='move'?r.scheduleItemId:r.adoptedItems[0].scheduleItemId;
+      verified.revision=p.kind==='move'?r.scheduleRevision:r.resultingScheduleRevision;
+    }
     return {state:'applied',decision:{start:p.after.start,end:p.after.end}};
+  }
+  function investigationContext({row,body,principal,agent,stillAuthorized,reauthorize},version){
+    const saved=latest(row.id);
+    const guard=()=>{
+      const live=latest(row.id);
+      if(!stillAuthorized()||!canDecideStudio(principal)||!saved||saved.state!=='pending'||
+        saved.actor!==principal.subjectId||saved.version!==version||live?.version!==version||
+        live.actor!==saved.actor||live.state!=='pending'||live.proof!==saved.proof||
+        matterById(row.id)?.payload!==row.payload)throw error(403,'STUDIO_INVESTIGATION_FORBIDDEN');
+      checkMatter(row,body);
+      if(recoveryOnly&&!allowedRecovery(row,principal))throw error(403,'STUDIO_INVESTIGATION_FORBIDDEN');
+    };
+    guard();
+    const p=JSON.parse(saved.proof);
+    if(p.operationId!=='STUDIO-C-'+version||p.kind!==body.kind||body.orderId&&body.orderId!==p.orderId||
+      (p.kind==='move'?p.command.operationId:p.command.decision.decisionId)!==p.operationId)
+      throw error(409,'STUDIO_PREVIEW_CHANGED');
+    function goal(itemId,view){
+      if(!order(p.orderId))return 'unknown';
+      const rows=sessions(p.orderId);
+      if(rows.length!==1)return 'unknown';
+      const s=rows[0];
+      if(s.resource_id!==resourceId)return 'unknown';
+      if(view)view.currentWindow={start:s.planned_start,end:s.planned_end};
+      return (!itemId||s.id===itemId)&&s.planned_start===p.after.start&&s.planned_end===p.after.end?'matches':'changed';
+    }
+    function snapshot(){
+      const verified={};
+      const result=readResult(row.id,agent,verified);
+      const operation=result?.state==='applied'?'verified':'unknown';
+      const view={operation};
+      view.goal=goal(verified.itemId||p.command.scheduleItemId,view);
+      return {...result,recovery:view};
+    }
+    const original={};
+    // A newer, independently verified move can explain a difference. It
+    // cannot prove that the original operation ran when its receipt is absent.
+    function trace(){
+      if(!original.itemId||!Number.isSafeInteger(original.revision))return 'unconfirmed';
+      const later=orders.prepare(`SELECT operation_id FROM schedule_reschedule_operations
+        WHERE schedule_item_id=? AND resource_id=? ORDER BY rowid DESC LIMIT 1`).get(original.itemId,resourceId);
+      if(!later||later.operation_id===p.operationId)return 'unconfirmed';
+      try{
+        const result=agent.readReceipt({principal:receiptReader,command:{operationId:later.operation_id}});
+        const r=result?.receipt;
+        if(result?.ok&&result.kind==='reschedule'&&r?.operationId===later.operation_id&&
+          r.scheduleItemId===original.itemId&&r.resourceId===resourceId&&r.scheduleRevision>original.revision)
+          return 'later_change';
+      }catch{}
+      return 'unconfirmed';
+    }
+    return {version,requestId:row.id,guard,snapshot,reauthorize,
+      revision:()=>revisions()?.expectedScheduleRevision,
+      inspect:action=>action==='CURRENT'?goal(p.command.scheduleItemId):action==='TRACE'?trace():
+        readResult(row.id,agent,original)?.state==='applied'?'verified':'unknown'};
+  }
+  async function reconcile(args,version){
+    const ctx=investigationContext(args,version);
+    await investigation.run(ctx);
+    await ctx.reauthorize();
+    ctx.guard();
+    return {ok:true,...investigation.report(ctx)};
   }
   function previewMatter({row,body,principal,agent,input,stillAuthorized}){
     if(!shape(input,'orderId','startsAt')||typeof input.orderId!=='string'||!orderKey.test(input.orderId)||
@@ -113,7 +189,8 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder}) {
     }catch(e){db.exec('ROLLBACK');throw e;}
     return {ok:true,state:'preview',preview:view({version},proof)};
   }
-  function confirmMatter({row,body,principal,agent,input,stillAuthorized}) {
+  function confirmMatter(args) {
+    const {row,body,principal,agent,input,stillAuthorized}=args;
     if(!shape(input,'version','confirmed')||typeof input.version!=='string'||input.confirmed!==true)throw error(400,'STUDIO_CONFIRMATION_REQUIRED');
     const version=versionById(row.id,input.version);
     if(!version||latest(row.id)?.version!==version.version||version.actor!==principal.subjectId||
@@ -138,35 +215,48 @@ export function createStudioDecisionRuntime({db,orders,clock,core,validOrder}) {
       const executionGuard=()=>stillAuthorized()&&Boolean(activeColleague(row))&&validOrder(row.subject,body.orderId);
       result=p.kind==='move'?agent.reschedule({principal,command:p.command,executionGuard})
         :agent.adoptProposal({principal,command:p.command,executionGuard});
-    }catch{return {ok:true,...readResult(row.id,agent)};}
+    }catch{
+      return investigation?reconcile(args,version.version):{ok:true,...readResult(row.id,agent)};
+    }
+    if(investigation&&typeof result?.ok!=='boolean')return reconcile(args,version.version);
     if(!result.ok){
       db.prepare("UPDATE studio_decision SET state='blocked' WHERE version=? AND state='pending'").run(version.version);
       throw error(409,result.code);
     }
-    return {ok:true,...readResult(row.id,agent)};
+    const receipt=readResult(row.id,agent);
+    if(investigation&&receipt?.state==='decision_unknown')return reconcile(args,version.version);
+    return {ok:true,...receipt};
   }
   return {
     readResult,
-    async owner({action,id,input,principal,agent,stillAuthorized}) {
+    async owner({action,id,input,principal,agent,stillAuthorized,reauthorize}) {
       if(!canDecideStudio(principal))throw error(403,'STUDIO_OWNER_REQUIRED');
       if(!agent||typeof core.review!=='function')throw error(503,'STUDIO_DECISION_UNAVAILABLE');
-      if(action==='queue')return {ok:true,matters:db.prepare(`SELECT m.id,m.payload,m.submitted_as FROM studio_matter m
-        ORDER BY m.created DESC,m.rowid DESC LIMIT 25`).all().map(m=>{
+      if(action==='queue')return {ok:true,matters:db.prepare(`SELECT m.id,m.payload,m.submitted_as,m.subject FROM studio_matter m
+        ORDER BY m.created DESC,m.rowid DESC LIMIT 25`).all()
+        .filter(m=>!recoveryOnly||allowedRecovery(m,principal)).map(m=>{
         const {kind,startsAt,urgency}=JSON.parse(m.payload);
         return {id:m.id,submitter:m.submitted_as,kind,startsAt,urgency,...readResult(m.id,agent)};
       })};
       const row=matterById(id);
-      if(!row)throw error(404,'STUDIO_MATTER_NOT_FOUND');
-      const body=JSON.parse(row.payload),args={row,body,principal,agent,input,stillAuthorized};
+      if(!row||recoveryOnly&&!allowedRecovery(row,principal))throw error(404,'STUDIO_MATTER_NOT_FOUND');
+      const body=JSON.parse(row.payload),args={row,body,principal,agent,input,stillAuthorized,reauthorize};
       if(action==='confirm')return confirmMatter(args);
+      if(action==='reconcile'&&investigation){
+        if(!shape(input,'version')||typeof input.version!=='string')throw error(400,'STUDIO_DECISION_INPUT_INVALID');
+        return reconcile(args,input.version);
+      }
       if(action==='preview'){
         if(!await preparedAdvice(id))throw error(409,'STUDIO_KAKA_NOT_READY');
         return previewMatter(args);
       }
-      const saved=latest(id),advice=await preparedAdvice(id);
+      const advice=recoveryOnly?null:await preparedAdvice(id),saved=latest(id);
       if(!stillAuthorized())throw error(403,'STUDIO_OWNER_REQUIRED');
-      const current=readResult(id,agent);
+      const mine=investigation&&saved?.state==='pending'&&saved.actor===principal.subjectId;
+      const current=mine?investigation.report(investigationContext(args,saved.version)):readResult(id,agent);
       return {ok:true,matter:{id,submitter:row.submitted_as,...body},advice,
+        ...(investigation&&{recoveryEnabled:true}),
+        ...(mine&&(current.recovery.waiting||recoveryOnly&&!current.recovery.order&&current.recovery.status!=='exhausted')&&{resumeVersion:saved.version}),
         ...(saved?.state==='preview'&&{preview:view(saved,JSON.parse(saved.proof))}),...current};
     }
   };
