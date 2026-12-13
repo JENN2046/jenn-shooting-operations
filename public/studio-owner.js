@@ -14,13 +14,61 @@ const codeLabel={STUDIO_PREVIEW_CHANGED:'排期或预览已经变化，未执行
   STUDIO_KAKA_NOT_READY:'还没拿到 Kaka 的正式建议，可稍后查回执。',
   STUDIO_REQUEST_NO_LONGER_VALID:'提报权限已撤销或工单已关闭。这笔申请不能继续。',
   STUDIO_RECONCILE_FIRST:'请先核对原来的确认回执，不要重新提交。'};
+function recoveryLabel(r){
+  const check=r.recovery;
+  if(!check)return stateLabel[r.state]||'';
+  if(check.operation!=='verified')return '原操作待核对，请勿重复提交';
+  if(check.goal==='changed')return '原操作已生效，当前排期已变化';
+  if(check.goal!=='matches')return '原操作已生效，当前排期仍待核对';
+  return check.source==='agent'?'小咔已核实原回执和当前场次':'原回执和当前场次一致';
+}
 export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
   const section=document.querySelector('#studio-owner'),list=document.querySelector('#studio-owner-queue'),
     detail=document.querySelector('#studio-owner-detail'),status=document.querySelector('#studio-owner-status');
   const refreshButton=document.querySelector('#studio-owner-refresh');
-  let current,generation=0;
+  let current,generation=0,interrupted;
   const show=text=>{status.textContent=text;};
-  function run(fn){work(async()=>{try{await fn();}catch(e){show(codeLabel[e.result?.code]||e.message);}});}
+  function run(fn){
+    const gen=generation;
+    work(async()=>{try{await fn();}catch(e){if(gen===generation)show(codeLabel[e.result?.code]||e.message);}});
+  }
+  async function refreshDecision(id,gen){
+    if(gen!==generation||current?.matter.id!==id||current.state!=='applied')return;
+    await refresh();
+    if(gen!==generation||current?.matter.id!==id)return;
+    await queue();
+    if(gen===generation&&current?.matter.id===id)
+      show(current.recovery?recoveryLabel(current):'JSO 已确认：'+windowLabel(current.decision));
+  }
+  async function resume(check){
+    const {id,version,gen,view,draft}=check;
+    if(gen!==generation||current!==view)return;
+    if(navigator.onLine===false){
+      interrupted=check;
+      show('网络中断，恢复连接后会核对原操作。请勿重复提交。');
+      return;
+    }
+    interrupted=null;
+    show('确认响应中断，正在核对原回执和当前场次。请勿重复提交。');
+    try{await api(apiRoot+'reconcile/'+id,{version});}
+    catch(e){
+      if(gen!==generation||current!==view)return;
+      if(!e.definite&&navigator.onLine===false){
+        interrupted=check;
+        show('网络中断，恢复连接后会核对原操作。请勿重复提交。');
+        return;
+      }
+    }
+    if(gen!==generation||current!==view)return;
+    await review(id,draft);
+    if(gen!==generation||current?.matter.id!==id)return;
+    if(!current.recovery){show('尚未核实本次操作，请先查原回执。');return;}
+    await refreshDecision(id,gen);
+  }
+  window.addEventListener('online',()=>{
+    const check=interrupted;
+    if(check)run(()=>resume(check));
+  });
   async function queue(){
     const gen=generation,r=await api(apiRoot+'queue');if(gen!==generation)return;
     list.replaceChildren();
@@ -42,9 +90,9 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
   }
   async function review(id, keepDraft){
     const gen=generation,r=await api(apiRoot+'review/'+id);if(gen!==generation)return;
-    current=r;
+    interrupted=null;current=r;
     for(const link of list.querySelectorAll('button[data-studio-matter]'))link.setAttribute('aria-pressed',String(link.dataset.studioMatter===id));
-    draw(r,keepDraft);show(r.state&&stateLabel[r.state]||'');
+    draw(r,keepDraft);show(recoveryLabel(r));
   }
   const windowLabel=range=>local(range.start)+' 到 '+local(range.end)+'（北京时间）';
   const shortWindow=range=>{
@@ -62,8 +110,26 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
       node('p','期望 '+local(m.startsAt)+'（北京时间） · '+m.duration+' 分钟'+(m.urgency==='urgent'?' · 紧急':'')),node('p',m.reason));
     const lookup=button('查原回执',()=>run(()=>review(m.id,keepDraft)));lookup.className='secondary';
     detail.append(lookup);
+    const check=r.recovery;
+    if(check){
+      const card=node('section');card.className='studio-owner-recovery';
+      card.append(node('h4',recoveryLabel(r)));
+      if(check.operation!=='verified'){
+        card.append(node('p',check.goal==='matches'?'当前场次符合预览，但无法证明是这次操作生效。':'没有取得可核验的原操作回执。'));
+      }
+      if(check.trace==='later_change')card.append(node('p','已查到这场拍摄后续的改期回执。保留最新安排。'));
+      if(check.currentWindow)card.append(node('p','当前场次 · '+windowLabel(check.currentWindow)));
+      if(check.changedSinceCheck)card.append(node('p','核对后记录已有变化，以上为重新查询的结果。'));
+      if(check.waiting&&r.resumeVersion){
+        card.append(button('继续核对原操作',()=>run(async()=>{
+          await api(apiRoot+'reconcile/'+m.id,{version:r.resumeVersion});
+          if(current===r)await review(m.id);
+        })));
+      }
+      detail.append(card);
+    }
     if(r.state==='applied'){
-      const confirmed=node('p','JSO 已确认：'+windowLabel(r.decision));confirmed.className='studio-owner-applied';
+      const confirmed=node('p',(check?'原确认时段 · ':'JSO 已确认：')+windowLabel(r.decision));confirmed.className='studio-owner-applied';
       detail.append(confirmed,adviceFold);return;
     }
     if(r.state==='decision_unknown'||!r.advice){detail.append(adviceFold);return;}
@@ -112,20 +178,24 @@ export function bindStudioOwner({api,work,local,refresh,orders,readyOrders}){
       const confirm=button('确认 '+shortWindow(preview.after),()=>run(async()=>{
         // Close this one-shot button before sending. For uncertain outcomes, only the receipt control remains.
         confirmation.remove();
+        const draft={orderId:order.value.trim(),when:starts.value};
+        const gen=generation;
         try{
-          const result=await api(apiRoot+'confirm/'+m.id,{version:preview.version,confirmed:true});
-          await review(m.id,{orderId:order.value.trim(),when:starts.value});
-          if(result.state==='applied'){await refresh();await queue();show('JSO 已确认：'+windowLabel(result.decision));}
+          await api(apiRoot+'confirm/'+m.id,{version:preview.version,confirmed:true});
         }catch(e){
-          // Check original server state; never auto-submit the command.
-          try{await review(m.id,{orderId:order.value.trim(),when:starts.value});}catch{}
+          if(gen!==generation||current!==r)return;
+          if(!e.definite&&r.recoveryEnabled)return resume({id:m.id,version:preview.version,view:r,gen,draft});
+          await review(m.id,draft);
           throw e;
         }
+        if(gen!==generation||current!==r)return;
+        await review(m.id,draft);
+        await refreshDecision(m.id,gen);
       }));
       confirmation.append(confirm);detail.insertBefore(confirmation,adviceFold);
     };
     if(r.preview&&!keepDraft)renderConfirmation(r.preview);
   }
   refreshButton.addEventListener('click',()=>run(queue));
-  return {enable(){section.hidden=false;},clear(){generation++;current=null;section.hidden=true;detail.replaceChildren();list.replaceChildren();show('');}};
+  return {enable(){section.hidden=false;},clear(){generation++;interrupted=null;current=null;section.hidden=true;detail.replaceChildren();list.replaceChildren();show('');}};
 }

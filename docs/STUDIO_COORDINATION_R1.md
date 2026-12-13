@@ -33,3 +33,12 @@
 
 - 提供给 Kaka 的可约时间、期望时间和关联订单时段统一用 Asia/Shanghai（北京时间 UTC+08:00）投影。入库、排程比较、操作号与回执不改，历史建议照原样保留，不自动重放；最终确认以 JSO 预览和回执上标注的北京时间为准。
 - 恢复 12 月 3 日后台定稿的五页导航、透明材质、标题字体切换、黑白现场按钮和原版动态星空。星空作用于已认证的工作台，支持暂停及减少动态效果设置；访客看板保持米白。协调面板放在「今日」，不改变工作室确认与回执规则。
+
+## R2 · 已确认操作的连续性核对（隔离）
+
+工作室侧由 `createStudioCoordinationRuntime` 显式传入 `enableDecisions:true` 和 `enableRecovery:true`，配对 Core 客户端须提供 `investigate`。默认关闭，单事项只读的 closed authority 启动入口保持原样。启用后，仅工作室自己的 SQLite 增加 `studio_investigation`，按原预览版本保存核对观察。排期库结构不变。
+
+- 只有原管理员、原申请、原预览和仍有效的工单权限可以开始核对。确认前仍须检查业务版本并经本人确认。确认执行抛错或回执缺失会触发核对。浏览器丢失响应时只提交 `reconcile`，当前视图离线后等待 online 事件。关闭页面后不会借用原登录态在后台运行。
+- 核对服务持有临时只读授权，按需重验管理员及提报人，绑定原 operationId。核对原回执、当前场次，必要时追查同一场次后续改期。原回执表明历史操作是否生效，当前场次单独判断目标是否仍达成。状态一致不能证明是谁执行的。没有可信回执时维持未知，不自动再提交。恢复响应也丢失时，原管理员可以在详情继续核对。
+- 只有管理员详情可见核对结果。提报人沿用原有回执视图。变更后重新读取当前排期，避免把过期建议当作当前事实。撤权后停止核对。关闭恢复开关并正常重启可退回原生只读回执路径，保留原始决定和业务数据。
+- 本地回归使用 Node 24 运行 `node --test tests/studio-{coordination-decision,coordination-submit,coordination-read,closed-authority-startup}.test.mjs`。跨仓联验在配对的 vcp-integrated R2 工作树运行 `tests/native/core-studio-continuity*.test.cjs`。
