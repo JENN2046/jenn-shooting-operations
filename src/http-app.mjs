@@ -327,7 +327,9 @@ export function createHttpApp({
   }
 
   const orderIntake = jsoOrderIntakeAuthorityFile && typeof scheduling?.createOrderFromIntake === 'function'
-    ? createAgentOrderIntakeV1({authorityFile:jsoOrderIntakeAuthorityFile,store,create:scheduling.createOrderFromIntake}) : null;
+    ? createAgentOrderIntakeV1({authorityFile:jsoOrderIntakeAuthorityFile,store,create:scheduling.createOrderFromIntake,
+        edit:scheduling.editOrderFromIntake,inspect:scheduling.inspectPendingOrder,calendar:scheduling.agentService?.previewRequestedWindow,
+        capAtBlockEnd:studioCapBufferAtBlockEnd}) : null;
   return async function app(request, response) {
     securityHeaders(response);
     const url = new URL(request.url, 'http://local.invalid');

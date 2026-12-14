@@ -13,15 +13,15 @@ import { intakeRoute } from '../../src/agent-order-intake-v1.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const synthetic = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAGUlEQVQokWNgWOVCGmIY1eAyGkqrhmnSAABEZO4BnxR3LQAAAABJRU5ErkJggg==', 'base64');
-export async function fixture(t, launchOrder = launch) {
+export async function fixture(t, launchOrder = launch, options={}) {
   const f = await launchOrder();
   t.after(() => f.close());
   const dir = await mkdtemp(join(tmpdir(), 'jso-agent-order-fixture-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const authorityFile = join(dir, 'private-authority.json');
   const db = f.server.store.db;
-  const scheduling = createSchedulingV2Application({ store: f.server.store, authenticate: () => null });
-  const app = createHttpApp({ store: f.server.store, scheduling, jsoOrderIntakeAuthorityFile: authorityFile });
+  const scheduling = createSchedulingV2Application({ store: f.server.store, authenticate: () => null, clock:()=>new Date(options.calendarNow??Date.now()) });
+  const app = createHttpApp({ store: f.server.store, scheduling, jsoOrderIntakeAuthorityFile: authorityFile,studioCapBufferAtBlockEnd:options.capAtBlockEnd });
   let dropped = false, posts = 0, gets = 0;
   const listen = createServer((req, res) => {
     if (req.url.startsWith(intakeRoute + '/')) req.method === 'POST' ? posts++ : gets++;

@@ -4,7 +4,9 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { digestCanonicalJsonSchedulingV1 as digest } from './scheduling-contract-v1.mjs';
 import { schedulingOperationIdOwnersV1 } from './sqlite-scheduling-operation-id-v1.mjs';
 import { validateV3Submission } from './contract-validator.mjs';
-import { validV3FlatOrder } from './business-order-v3.mjs';
+import { validV3FlatOrder, validPendingOrderEdit } from './business-order-v3.mjs';
+
+import { createTrustedPrincipal } from './authorization-v2.mjs';
 
 export const intakeRoute = '/api/v3/agent/order-intake';
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
@@ -25,6 +27,10 @@ const maxImages = 40 * 1024 * 1024;
 // admin principal). Operator provisions the identity/resource binding once;
 // native approval in Core is the only per-order human step.
 const purpose = 'jso-pending-order-v1';
+const editPurpose = 'jso-order-edit-v1';
+const calendarPurpose = 'jso-calendar-preview-v1';
+const inspectPurpose = 'jso-order-inspect-v1';
+const allowedCapabilities = new Set(['create','edit','calendar']);
 const canonical64 = /^[A-Za-z0-9_-]+$/u;
 function readAuthority(file) {
   let fd;
@@ -38,14 +44,17 @@ function readAuthority(file) {
     const length = readSync(fd, bytes, 0, bytes.length, 0);
     if (length > 16384) return null;
     const p = JSON.parse(bytes.subarray(0, length));
-    if (!exact(p, ['ownerId', 'publicKeySpki', 'resourceIds', 'expiresAt']) ||
+    const capabilities = Object.hasOwn(p??{},'capabilities') ? p.capabilities : ['create'];
+    if (!exact(p, ['ownerId', 'publicKeySpki', 'resourceIds', 'expiresAt',...(Object.hasOwn(p??{},'capabilities')?['capabilities']:[])]) ||
+      !Array.isArray(capabilities) || !capabilities.length || new Set(capabilities).size!==capabilities.length ||
+      !capabilities.every(c=>allowedCapabilities.has(c)) ||
       typeof p.ownerId !== 'string' || !identity.test(p.ownerId) ||
       typeof p.publicKeySpki !== 'string' || !canonical64.test(p.publicKeySpki) ||
       !resourceScope(p.resourceIds) || !Number.isSafeInteger(p.expiresAt)) return null;
     const der = Buffer.from(p.publicKeySpki, 'base64url');
     const key = createPublicKey({ key: der, type: 'spki', format: 'der' });
     if (key.asymmetricKeyType !== 'ed25519' || der.toString('base64url') !== p.publicKeySpki) return null;
-    return { ...p, key, bindingId: digest(p) };
+    return { ...p, capabilities, key, bindingId: digest(p) };
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
 const resourceScope = ids => Array.isArray(ids) && ids.length > 0 &&
@@ -60,7 +69,7 @@ function proof(request, authority, now) {
         !verify(null, packet, authority.key, sig)) return null;
     const claim = JSON.parse(packet);
     if (!exact(claim, ['purpose', 'ownerId', 'workId', 'operationId', 'resourceIds', 'method', 'intentDigest', 'expiresAt']) ||
-      claim.purpose !== purpose || claim.ownerId !== authority.ownerId ||
+      ![purpose,editPurpose,calendarPurpose,inspectPurpose].includes(claim.purpose) || claim.ownerId !== authority.ownerId ||
       typeof claim.workId !== 'string' || !identity.test(claim.workId) ||
       typeof claim.operationId !== 'string' || !id.test(claim.operationId) || claim.operationId.startsWith('jso-intake-attempt:') ||
       !resourceScope(claim.resourceIds) || claim.resourceIds.length !== authority.resourceIds.length ||
@@ -85,7 +94,8 @@ function image(original) {
   return { description, bytes };
 }
 
-export function createAgentOrderIntakeV1({ authorityFile, store, create, now = () => new Date() }) {
+export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, capAtBlockEnd,
+  now = () => new Date() }) {
   const db = store.db;
   // The existing operations DB is also the dispatch fence. The reservation ID
   // uses a distinct prefix; it is not another workflow, order, or receipt store.
@@ -126,16 +136,46 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, now = (
       attachments: attachments.map(({ id, name }) => ({ id, name })), receipt });
   }
 
+  function readEdit(p, binding) {
+    const row=operation(p.operationId);
+    if(!row)return accept({state:'not_observed'});
+    if(row.kind!=='business.order.kaka-edit.v1')return decline(409,'IDEMPOTENCY_KEY_REUSE');
+    const receipt=JSON.parse(row.response_json);
+    const scope=receipt.authority;
+    const incoming=reservation(p,binding);
+    if(!scope || scope.ownerId!==incoming.ownerId || scope.issuer!==incoming.issuer ||
+      JSON.stringify(scope.resourceIds)!==JSON.stringify(incoming.resourceIds) ||
+      (incoming.intentDigest!==null&&(scope.workId!==incoming.workId||scope.intentDigest!==incoming.intentDigest)))
+      return decline(409,'IDEMPOTENCY_KEY_REUSE');
+    if(receipt.ok!==true||receipt.actor!==actor(p)||receipt.operationId!==p.operationId||
+      !db.prepare('SELECT 1 FROM requests_v2 WHERE id=?').get(receipt.requestId))return decline(409,'RECEIPT_READBACK_UNVERIFIED');
+    const {authority:_authority,...publicReceipt}=receipt;
+    return accept({state:'edited',operationId:p.operationId,requestId:receipt.requestId,receipt:publicReceipt});
+  }
+  function queryObject(url,key) {
+    if(url.searchParams.size!==1||url.searchParams.getAll(key).length!==1)return null;
+    const json=url.searchParams.get(key);
+    try{return json.length<=4096?JSON.parse(json):null;}catch{return null;}
+  }
+
   return async function handle(request, url, readJson) {
     const binding = readAuthority(authorityFile);
     if (!binding || !store.uploadRoot || !db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get())
       return decline(404, 'NOT_FOUND');
     if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket?.remoteAddress) ||
       request.headers.forwarded || request.headers['x-forwarded-for'] ||
-      url.search || !['GET', 'POST'].includes(request.method)) return decline(403, 'FORBIDDEN');
+      !['GET', 'POST'].includes(request.method)) return decline(403, 'FORBIDDEN');
     const clock = now().getTime();
     const p = proof(request, binding, clock);
-    if (!p || url.pathname !== intakeRoute + '/' + encodeURIComponent(p.operationId)) return decline(403, 'FORBIDDEN');
+    if(!p)return decline(403,'FORBIDDEN');
+    const base=intakeRoute+'/'+encodeURIComponent(p.operationId);
+    const calendarRead=p.purpose===calendarPurpose;
+    const inspectRead=p.purpose===inspectPurpose;
+    const editing=p.purpose===editPurpose;
+    const capability=calendarRead?'calendar':editing||inspectRead?'edit':'create';
+    const target=calendarRead?intakeRoute+'/preview_calendar':editing||inspectRead?base+'/edit':base;
+    if (!binding.capabilities.includes(capability)||url.pathname!==target||
+      (calendarRead||inspectRead ? request.method!=='GET'||!p.intentDigest : Boolean(url.search))) return decline(403, 'FORBIDDEN');
     const bound = () => {
       const current = readAuthority(authorityFile), nowMs = now().getTime();
       return current && current.bindingId === binding.bindingId && current.expiresAt > nowMs && p.expiresAt > nowMs;
@@ -144,7 +184,39 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, now = (
       const all = db.prepare('SELECT resource_id FROM scheduling_resources ORDER BY resource_id').all().map(x => x.resource_id);
       return all.length === p.resourceIds.length && all.every(r => p.resourceIds.includes(r));
     };
+    if(calendarRead){
+      if(typeof calendar!=='function')return decline(404,'NOT_FOUND');
+      const command=queryObject(url,'query');
+      if(!command||digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
+      if(!p.resourceIds.includes(command.resourceId))return decline(403,'FORBIDDEN');
+      const viewer=createTrustedPrincipal({subjectId:actor(p),role:'viewer',resourceIds:[command.resourceId]});
+      if(!viewer.ok)return decline(403,'FORBIDDEN');
+      const result=calendar({principal:viewer.principal,command,capAtBlockEnd});
+      return {status:result.ok?200:result.code==='FORBIDDEN'?403:422,body:result};
+    }
     if (!scopedCatalogue()) return decline(403, 'RESOURCE_SCOPE_CHANGED');
+    if(inspectRead){
+      if(typeof inspect!=='function')return decline(404,'NOT_FOUND');
+      const command=queryObject(url,'query');
+      if(!exact(command,['requestId'])||typeof command.requestId!=='string'||!id.test(command.requestId)||
+        digest(command)!==p.intentDigest)return decline(422,'INVALID_REQUEST');
+      const result=inspect(command.requestId);
+      return {status:result.ok?200:result.code==='REQUEST_NOT_FOUND'?404:409,body:result};
+    }
+    if(editing){
+      if(typeof edit!=='function')return decline(404,'NOT_FOUND');
+      if(request.method==='GET')return readEdit(p,binding);
+      if(!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type']??''))return decline(415,'INVALID_CONTENT_TYPE');
+      const command=await readJson(request,4096);
+      if(!validPendingOrderEdit(command)||command.operationId!==p.operationId)return decline(422,'INVALID_REQUEST');
+      if(digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
+      if(!bound()||!scopedCatalogue())return decline(403,'FORBIDDEN');
+      if(operation(attemptId(p.operationId)))return decline(409,'IDEMPOTENCY_KEY_REUSE');
+      // A limited edit and its receipt are one canonical SQLite commit. No
+      // upload or other independent effect requires a second attempt record.
+      const result=edit({command,actorId:actor(p),operationId:p.operationId,resourceIds:p.resourceIds,authority:reservation(p,binding)});
+      return result.ok?readEdit(p,binding):decline(409,result.code);
+    }
     if (request.method === 'GET') return readback(p, binding);
     if (!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type'] ?? '')) return decline(415, 'INVALID_CONTENT_TYPE');
     const input = await readJson(request, maxIntakeBody);

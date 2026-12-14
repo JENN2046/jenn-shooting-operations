@@ -3,6 +3,11 @@
   "auditCommit": "4b4e145394ccb7c84f174f37a307c5ff8cdf4ed8",
   "tests": [
     {
+      "file": "agent-calendar-pending-edit.test.mjs",
+      "lanes": ["current"],
+      "invariant": "Scoped read-only studio availability and revisioned strictly limited pending-order edits, no approvals for calendar or write replay."
+    },
+    {
       "file": "agent-order-intake-v1.test.mjs",
       "lanes": ["current"],
       "invariant": "Kaka scoped one-operation V3 pending order, original image verification, receipt reconciliation and no repeated write."

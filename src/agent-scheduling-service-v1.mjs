@@ -1,3 +1,4 @@
+import { firstSlot } from './deterministic-scheduler-v1.mjs';
 import { readAgentBusinessFactsV3 } from './agent-business-facts-v3.mjs';
 import { readAgentDailyBriefingV1 } from './agent-daily-briefing-v1.mjs';
 import { agentCommandDigest } from './jso-agent-api-v1.mjs';
@@ -39,6 +40,8 @@ function readTransaction(db, work) {
 const revisions = db => db.prepare('SELECT schedule_revision AS scheduleRevision,projection_revision AS projectionRevision FROM revision_counters WHERE id=1').get() ?? null;
 const activeConfig = db => db.prepare(`SELECT v.config_version,v.config_json,v.config_digest,v.calendar_compiler_version
   FROM scheduling_active_config a JOIN scheduling_config_versions v ON v.config_version=a.config_version WHERE a.id=1`).get();
+const compileDay = (row,config,resourceId,date) => compileSchedulingCalendarDate({configJson:config, resourceId,date,
+  calendarCompilerVersion:row.calendar_compiler_version,timeZoneDataVersion:process.versions.tz});
 const businessSchemaReady = db => Boolean(db.prepare(`SELECT 1 FROM schema_migrations
   WHERE version = 11 AND name = 'business_calendar_and_reschedule'`).get());
 function validConfig(row) {
@@ -131,12 +134,78 @@ export function createAgentSchedulingServiceV1({ db, proposalStore, application,
         const days = [];
         for (let day = first; day <= last; day += 86400000) {
           const date = new Date(day).toISOString().slice(0, 10);
-          const result = compileSchedulingCalendarDate({configJson:config,resourceId:command.resourceId,date,
-            calendarCompilerVersion:row.calendar_compiler_version,timeZoneDataVersion:process.versions.tz});
+          const result = compileDay(row,config,command.resourceId,date);
           if (!result.ok) return result;
           days.push({date,source:result.source,windows:result.windows,resultDigest:result.resultDigest});
         }
         return {ok:true,resourceId:command.resourceId,businessTimeZone:config.businessTimeZone,configVersion:row.config_version,configDigest:row.config_digest,days};
+      });
+    },
+    previewRequestedWindow({ principal, command, capAtBlockEnd = false }) {
+      if (!businessSchemaReady(db)) return denied('BUSINESS_SCHEMA11_REQUIRED');
+      if (!exact(command, ['resourceId','date','timeZone','windowStart','windowEnd','durationMinutes','mode']) ||
+        !['exact','find'].includes(command.mode) || !Number.isSafeInteger(command.durationMinutes) ||
+        command.durationMinutes < 5 || command.durationMinutes > 480) return denied('INVALID_REQUEST');
+      if (!scoped(principal, [command.resourceId])) return denied('FORBIDDEN');
+      const fixedDay = 86400000, minute = 60000;
+      const hm = value=>typeof value==='string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u.test(value);
+      if (!hm(command.windowStart) || !hm(command.windowEnd) || command.windowStart>=command.windowEnd)
+        return denied('INVALID_TIME_WINDOW');
+      const relative = ['今天','明天','后天'].indexOf(command.date);
+      if (relative===-1 && !isoDate(command.date)) return denied('UNSUPPORTED_DATE');
+      return readTransaction(db, () => {
+        const row=activeConfig(db), config=validConfig(row);
+        if(!config)return denied('SCHEDULING_CONFIG_INVALID');
+        // Do not silently translate a user-supplied external zone or a
+        // studio timezone whose locale/offset semantics are not supported.
+        if(config.businessTimeZone!=='Asia/Shanghai'||!['Asia/Shanghai','北京时间','+08:00'].includes(command.timeZone))
+          return denied('UNSUPPORTED_TIME_ZONE');
+        const now=clock().getTime();
+        const today=new Date(now+8*60*minute).toISOString().slice(0,10);
+        const date=relative===-1?command.date:new Date(Date.parse(today)+relative*fixedDay).toISOString().slice(0,10);
+        if(date<today||Date.parse(date)>Date.parse(today)+31*fixedDay)return denied('STUDIO_DATE_RANGE');
+        const begin=Date.parse(date+'T'+command.windowStart+':00+08:00');
+        const end=Date.parse(date+'T'+command.windowEnd+':00+08:00');
+        const duration=command.durationMinutes*minute;
+        if(command.mode==='exact'&&end-begin!==duration || command.mode==='find'&&end-begin<duration)
+          return denied('WINDOW_DURATION_MISMATCH');
+        if(!db.prepare("SELECT 1 FROM scheduling_resources WHERE resource_id=? AND status='active'").get(command.resourceId))
+          return denied('RESOURCE_INACTIVE_OR_UNKNOWN');
+        const calendar=compileDay(row,config,command.resourceId,date);
+        if(!calendar.ok)return calendar;
+        if(!config.bufferRules.length)return denied('BUFFER_RULE_MISSING');
+        // No order category was asked for. Use the same conservative maximum
+        // as JSO's public read-only availability, not a guessed order rule.
+        const buffer=Math.max(...config.bufferRules.map(rule=>rule.bufferAfterMinutes))*minute;
+        const busy=[];
+        for(const item of db.prepare(`SELECT resource_resolution_status resolution, planned_start start, planned_end end,
+            buffer_after_minutes buffer FROM schedule_items
+            WHERE schedule_status<>'cancelled' AND (resource_id=? OR resource_resolution_status='unresolved')`).all(command.resourceId)){
+          const from=Date.parse(item.start), to=Date.parse(item.end);
+          if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from)return denied('STUDIO_AVAILABILITY_UNKNOWN');
+          const valid=Number.isSafeInteger(item.buffer)&&item.buffer>=0&&item.buffer<=1440;
+          const until=to+(valid?item.buffer*minute:fixedDay);
+          if(until<=begin||from>=end+buffer)continue;
+          if(item.resolution!=='resolved'||!valid)return denied('STUDIO_AVAILABILITY_UNKNOWN');
+          busy.push({start:from,end:until});
+        }
+        busy.sort((a,b)=>a.start-b.start||a.end-b.end);
+        const snapshot={ok:true,resourceId:command.resourceId,date,businessTimeZone:config.businessTimeZone,
+          requested:{mode:command.mode,windowStart:command.windowStart,windowEnd:command.windowEnd,durationMinutes:command.durationMinutes},
+          revisions:revisions(db),configVersion:row.config_version,estimated:true,bufferPolicy:'configured-conservative'};
+        const candidateStart=command.mode==='exact'?begin:Math.max(begin,Math.ceil(now/(5*minute))*5*minute);
+        for(const window of calendar.windows){
+          if(candidateStart<now) break;
+          const slot=firstSlot(window,busy,duration,buffer,candidateStart,Date.parse(window.end),capAtBlockEnd);
+          // The query bounds the shoot, not the hidden studio buffer. Buffer
+          // still has to fit the actual work block and avoid occupied time.
+          if(slot===null || slot+duration>end || command.mode==='exact'&&slot!==begin)continue;
+          const finish=slot+duration;
+          const reservedUntil=capAtBlockEnd?Math.min(finish+buffer,Date.parse(window.end)):finish+buffer;
+          return {...snapshot,feasible:true,slot:{start:new Date(slot).toISOString(), end:new Date(finish).toISOString(),
+            reservedUntil:new Date(reservedUntil).toISOString(),bufferMinutes:(reservedUntil-finish)/minute}};
+        }
+        return {...snapshot,feasible:false,slot:null};
       });
     },
     generateProposal({ principal, command }) {
