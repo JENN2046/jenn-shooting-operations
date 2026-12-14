@@ -21,7 +21,8 @@ export async function fixture(t, launchOrder = launch, options={}) {
   const authorityFile = join(dir, 'private-authority.json');
   const db = f.server.store.db;
   const scheduling = createSchedulingV2Application({ store: f.server.store, authenticate: () => null, clock:()=>new Date(options.calendarNow??Date.now()) });
-  const app = createHttpApp({ store: f.server.store, scheduling, jsoOrderIntakeAuthorityFile: authorityFile,studioCapBufferAtBlockEnd:options.capAtBlockEnd });
+  const studio=await options.studio?.(f);
+  const app = createHttpApp({ ...(studio&&{studioShootingRuntime:studio}), store: f.server.store, scheduling, jsoOrderIntakeAuthorityFile: authorityFile,studioCapBufferAtBlockEnd:options.capAtBlockEnd });
   let dropped = false, posts = 0, gets = 0;
   const listen = createServer((req, res) => {
     if (req.url.startsWith(intakeRoute + '/')) req.method === 'POST' ? posts++ : gets++;
@@ -60,6 +61,6 @@ export async function fixture(t, launchOrder = launch, options={}) {
     });
     return { status: response.status, body: await response.json() };
   };
-  return { ...f, db, dir, authorityFile, privateKeyPkcs8, publicKeySpki, endpoint, input, content, permit, provision, call,
+  return { ...f, studio, db, dir, authorityFile, privateKeyPkcs8, publicKeySpki, endpoint, input, content, permit, provision, call,
     drop: () => { dropped = true; }, calls: () => ({ posts, gets }), image: synthetic };
 }

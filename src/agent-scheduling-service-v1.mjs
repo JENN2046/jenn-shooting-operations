@@ -208,6 +208,66 @@ export function createAgentSchedulingServiceV1({ db, proposalStore, application,
         return {...snapshot,feasible:false,slot:null};
       });
     },
+    previewRescheduleSuggestion({principal,command}) {
+      if (!businessSchemaReady(db)) return denied('BUSINESS_SCHEMA11_REQUIRED');
+      const keys=['operationId','resourceId','scheduleItemId'];
+      const shifting=Object.hasOwn(command??{},'shiftMinutes');
+      if(!exact(command,[...keys,...(shifting?['shiftMinutes']:['date','windowStart','windowEnd','timeZone'])]))
+        return denied('INVALID_REQUEST');
+      if(!scoped(principal,[command.resourceId]))return denied('FORBIDDEN');
+      const rev=revisions(db),active=activeConfig(db),cfg=validConfig(active);
+      if(!rev||!cfg)return denied('SCHEDULING_CONFIG_INVALID');
+      const {operationId,scheduleItemId,resourceId}=command;
+      const base={operationId,scheduleItemId,resourceId,
+        expectedScheduleRevision:rev.scheduleRevision,expectedProjectionRevision:rev.projectionRevision};
+      let result;
+      if(shifting)result=this.previewShift({principal,command:{...base,minutes:command.shiftMinutes}});
+      else{
+        const hhmm=value=>typeof value==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/u.test(value);
+        if(cfg.businessTimeZone!=='Asia/Shanghai'||!['Asia/Shanghai','北京时间','+08:00'].includes(command.timeZone))
+          return denied('UNSUPPORTED_TIME_ZONE');
+        if(!isoDate(command.date)||!hhmm(command.windowStart)||!hhmm(command.windowEnd)||command.windowStart>=command.windowEnd)
+          return denied('INVALID_TIME_WINDOW');
+        const start=new Date(command.date+'T'+command.windowStart+':00+08:00');
+        const end=new Date(command.date+'T'+command.windowEnd+':00+08:00');
+        const original=db.prepare('SELECT planned_start,planned_end FROM schedule_items WHERE id=? AND resource_id=?').get(scheduleItemId,resourceId);
+        if(!original)return denied('SCHEDULE_ITEM_NOT_FOUND');
+        if(end.getTime()-start.getTime()!==Date.parse(original.planned_end)-Date.parse(original.planned_start))
+          return denied('RESCHEDULE_DURATION_MISMATCH');
+        result=this.proposeReschedule({principal,command:{...base,plannedStart:start.toISOString(),plannedEnd:end.toISOString(),configDigest:active.config_digest}});
+      }
+      if(!result.ok)return result;
+      if(![result.before,result.after].every(value=>Number.isSafeInteger(value?.bufferAfterMinutes)&&value.bufferAfterMinutes>=0))
+        return denied('RESCHEDULE_BUFFER_UNKNOWN');
+      const shape=value=>({start:value.plannedStart,end:value.plannedEnd,bufferMinutes:value.bufferAfterMinutes,
+        reservedUntil:new Date(Date.parse(value.plannedEnd)+value.bufferAfterMinutes*60000).toISOString()});
+      return {ok:true,proposed:true,applied:false,scheduleItemId,resourceId,businessTimeZone:cfg.businessTimeZone,
+        before:shape(result.before),after:shape(result.after),revisions:rev,configVersion:active.config_version};
+    },
+    readShootingProgress({principal,command}) {
+      if(!businessSchemaReady(db)||!exact(command,['requestId'])||typeof command.requestId!=='string')return denied('INVALID_REQUEST');
+      const scope=principal?.resourceIds;
+      if(!scoped(principal,scope))return denied('FORBIDDEN');
+      const query=()=>{
+        const {orders,progress}=readAgentBusinessFactsV3(db,scope,command.requestId);
+        const row=orders?.[0];
+        if(!row)return denied('ORDER_NOT_FOUND_OR_FORBIDDEN');
+        const sessions=progress.map(s=>{
+          const session=db.prepare(`SELECT id,resource_id AS resourceId,schedule_status AS status,planned_start AS start,
+            planned_end AS end,buffer_after_minutes AS bufferMinutes FROM schedule_items WHERE id=?`).get(s.scheduleItemId);
+          const own=s.runs.filter(r=>{
+            const run=db.prepare('SELECT scope,task_id FROM production_runs WHERE id=?').get(r.id);
+            return run?.scope==='block'||run?.task_id===row.id;
+          });
+          return {...session,runs:own};
+        });
+        const active=sessions.some(s=>s.status!=='cancelled'&&s.runs.some(r=>['shooting','blocked'].includes(r.status)));
+        return {ok:true,requestId:row.id,shooting:{lifecycle:row.lifecycle,
+          state:row.lifecycle==='fulfilled'?'shooting_completed':row.lifecycle!=='open'?'order_closed':
+            active?'shooting_in_progress':sessions.some(s=>s.status!=='cancelled')?'scheduled':'unscheduled',sessions}};
+      };
+      return db.isTransaction?query():readTransaction(db,query);
+    },
     generateProposal({ principal, command }) {
       if (!businessSchemaReady(db)) return denied('BUSINESS_SCHEMA11_REQUIRED');
       if (!scoped(principal, command?.resourceScope)) return denied('FORBIDDEN');

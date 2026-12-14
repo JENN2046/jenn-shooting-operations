@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "auditCommit": "4b4e145394ccb7c84f174f37a307c5ff8cdf4ed8",
   "tests": [
+    {"file":"agent-reschedule-progress-delivery.test.mjs","lanes":["current"],"invariant":"Canonical read-only reschedule preview, shooting and delivery separation, linked owner-approved path registration without notification."},
     {
       "file": "agent-calendar-pending-edit.test.mjs",
       "lanes": ["current"],

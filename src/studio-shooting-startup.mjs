@@ -68,6 +68,7 @@ export function openStudioShootingRuntime({
   return {
     handle:(req,res,url,auth)=>isStudioShootingRoute(url.pathname)?runtime.handle(req,res,url,auth):false,
     sendNext:runtime.sendShootingDelivery,
+    agentDelivery:runtime.agentDelivery,
     issueInviteFor(subject){
       if(writeAdmissionControl.isDisabled())throw Error('WRITE_ADMISSION_DISABLED');
       const entry=people.get(subject);

@@ -30,7 +30,13 @@ const purpose = 'jso-pending-order-v1';
 const editPurpose = 'jso-order-edit-v1';
 const calendarPurpose = 'jso-calendar-preview-v1';
 const inspectPurpose = 'jso-order-inspect-v1';
-const allowedCapabilities = new Set(['create','edit','calendar']);
+const reschedulePurpose='jso-reschedule-preview-v1';
+const progressPurpose='jso-shooting-progress-v1';
+const deliveryPurpose='jso-delivery-registration-v1';
+const deliveryOperation=/^JSO-DELIVERY:[A-Za-z0-9_-]{8,100}$/u;
+const allowedCapabilities = new Set(['create','edit','calendar','reschedule_preview','progress','record_delivery']);
+const orderKey=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,159}$/u;
+const field=(value,max)=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=max&&value.isWellFormed()&&!/[\u0000-\u001f\u007f]/u.test(value);
 const canonical64 = /^[A-Za-z0-9_-]+$/u;
 function readAuthority(file) {
   let fd;
@@ -69,7 +75,7 @@ function proof(request, authority, now) {
         !verify(null, packet, authority.key, sig)) return null;
     const claim = JSON.parse(packet);
     if (!exact(claim, ['purpose', 'ownerId', 'workId', 'operationId', 'resourceIds', 'method', 'intentDigest', 'expiresAt']) ||
-      ![purpose,editPurpose,calendarPurpose,inspectPurpose].includes(claim.purpose) || claim.ownerId !== authority.ownerId ||
+      ![purpose,editPurpose,calendarPurpose,inspectPurpose,reschedulePurpose,progressPurpose,deliveryPurpose].includes(claim.purpose) || claim.ownerId !== authority.ownerId ||
       typeof claim.workId !== 'string' || !identity.test(claim.workId) ||
       typeof claim.operationId !== 'string' || !id.test(claim.operationId) || claim.operationId.startsWith('jso-intake-attempt:') ||
       !resourceScope(claim.resourceIds) || claim.resourceIds.length !== authority.resourceIds.length ||
@@ -95,7 +101,7 @@ function image(original) {
 }
 
 export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, capAtBlockEnd,
-  now = () => new Date() }) {
+  reschedulePreview, progress, delivery, now = () => new Date() }) {
   const db = store.db;
   // The existing operations DB is also the dispatch fence. The reservation ID
   // uses a distinct prefix; it is not another workflow, order, or receipt store.
@@ -158,6 +164,14 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
     try{return json.length<=4096?JSON.parse(json):null;}catch{return null;}
   }
 
+  function withMainSnapshot(task,write=false){
+    db.exec(write?'BEGIN IMMEDIATE':'BEGIN DEFERRED');
+    try{return task();}catch(err){
+      if(err?.status&&typeof err?.code==='string')return decline(err.status,err.code);
+      throw err;
+    }finally{db.exec('ROLLBACK');}
+  }
+
   return async function handle(request, url, readJson) {
     const binding = readAuthority(authorityFile);
     if (!binding || !store.uploadRoot || !db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get())
@@ -172,10 +186,16 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
     const calendarRead=p.purpose===calendarPurpose;
     const inspectRead=p.purpose===inspectPurpose;
     const editing=p.purpose===editPurpose;
-    const capability=calendarRead?'calendar':editing||inspectRead?'edit':'create';
-    const target=calendarRead?intakeRoute+'/preview_calendar':editing||inspectRead?base+'/edit':base;
+    const suggesting=p.purpose===reschedulePurpose;
+    const progressRead=p.purpose===progressPurpose;
+    const registering=p.purpose===deliveryPurpose;
+    const capability=calendarRead?'calendar':editing||inspectRead?'edit':suggesting?'reschedule_preview':
+      progressRead?'progress':registering?'record_delivery':'create';
+    const target=calendarRead?intakeRoute+'/preview_calendar':suggesting?base+'/preview_reschedule':
+      progressRead?intakeRoute+'/shooting_progress':registering?base+'/delivery_registration':editing||inspectRead?base+'/edit':base;
     if (!binding.capabilities.includes(capability)||url.pathname!==target||
-      (calendarRead||inspectRead ? request.method!=='GET'||!p.intentDigest : Boolean(url.search))) return decline(403, 'FORBIDDEN');
+      (registering!==p.operationId.startsWith('JSO-DELIVERY:'))||
+      (calendarRead||inspectRead||suggesting||progressRead ? request.method!=='GET'||!p.intentDigest : Boolean(url.search))) return decline(403, 'FORBIDDEN');
     const bound = () => {
       const current = readAuthority(authorityFile), nowMs = now().getTime();
       return current && current.bindingId === binding.bindingId && current.expiresAt > nowMs && p.expiresAt > nowMs;
@@ -194,7 +214,50 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
       const result=calendar({principal:viewer.principal,command,capAtBlockEnd});
       return {status:result.ok?200:result.code==='FORBIDDEN'?403:422,body:result};
     }
+    if(suggesting||progressRead){
+      const command=queryObject(url,'query');
+      if(!command||digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
+      if(suggesting&&(typeof reschedulePreview!=='function'||command.operationId!==p.operationId||
+        !p.resourceIds.includes(command.resourceId)))return decline(403,'FORBIDDEN');
+      if(progressRead&&(!exact(command,['requestId'])||typeof command.requestId!=='string'||!orderKey.test(command.requestId)||
+        typeof progress!=='function'))return decline(422,'INVALID_REQUEST');
+      const viewer=createTrustedPrincipal({subjectId:actor(p),role:'viewer',
+        resourceIds:suggesting?[command.resourceId]:p.resourceIds});
+      if(!viewer.ok)return decline(403,'FORBIDDEN');
+      if(suggesting){
+        try{
+          const result=reschedulePreview({principal:viewer.principal,command});
+          return {status:result.ok?200:422,body:result};
+        }catch(e){
+          if(e?.code==='SCHEDULING_QUIESCENCE_HELD')return decline(409,e.code);
+          throw e;
+        }
+      }
+      return withMainSnapshot(()=>{
+        const result=progress({principal:viewer.principal,command});
+        if(!result.ok)return {status:404,body:result};
+        return {status:200,body:{...result,delivery:delivery?.confirmedPaths(command.requestId)??{state:'not_verified'}}};
+      });
+    }
     if (!scopedCatalogue()) return decline(403, 'RESOURCE_SCOPE_CHANGED');
+    if(registering){
+      if(!delivery)return decline(404,'STUDIO_DELIVERY_UNAVAILABLE');
+      if(!deliveryOperation.test(p.operationId))return decline(422,'INVALID_REQUEST');
+      const scope=reservation(p,binding);
+      if(request.method==='GET')return withMainSnapshot(()=>({status:200,body:delivery.recordReceipt(scope,p.intentDigest!==null)}));
+      if(!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type']??''))return decline(415,'INVALID_CONTENT_TYPE');
+      const command=await readJson(request,4096);
+      if(!exact(command,['operationId','orderId','sku','color','version','path'])||command.operationId!==p.operationId||
+        typeof command.orderId!=='string'||!orderKey.test(command.orderId)||!field(command.sku,120)||!field(command.color,60)||
+        !Number.isSafeInteger(command.version)||command.version<1||command.version>999||!field(command.path,1000))
+        return decline(422,'INVALID_REQUEST');
+      if(digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
+      return withMainSnapshot(()=>{
+        if(!bound()||!scopedCatalogue())return decline(403,'FORBIDDEN');
+        if(schedulingOperationIdOwnersV1(db,p.operationId).length)return decline(409,'IDEMPOTENCY_KEY_REUSE');
+        return {status:200,body:delivery.recordConfirmedPath({scope,command})};
+      },true);
+    }
     if(inspectRead){
       if(typeof inspect!=='function')return decline(404,'NOT_FOUND');
       const command=queryObject(url,'query');
