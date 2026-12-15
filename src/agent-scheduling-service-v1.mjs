@@ -1,3 +1,4 @@
+import { calendarRangeDates, projectCalendarRange } from './agent-calendar-range-v1.mjs';
 import { firstSlot } from './deterministic-scheduler-v1.mjs';
 import { readAgentBusinessFactsV3 } from './agent-business-facts-v3.mjs';
 import { readAgentDailyBriefingV1 } from './agent-daily-briefing-v1.mjs';
@@ -139,6 +140,29 @@ export function createAgentSchedulingServiceV1({ db, proposalStore, application,
           days.push({date,source:result.source,windows:result.windows,resultDigest:result.resultDigest});
         }
         return {ok:true,resourceId:command.resourceId,businessTimeZone:config.businessTimeZone,configVersion:row.config_version,configDigest:row.config_digest,days};
+      });
+    },
+    readCalendarRange({ principal, command }) {
+      if (!businessSchemaReady(db)) return denied('BUSINESS_SCHEMA11_REQUIRED');
+      if (!['day','week','range'].includes(command?.mode) || !exact(command,
+        ['resourceId','timeZone','mode',...(command.mode==='range'?['startDate','endDate']:['date'])]))
+        return denied('INVALID_REQUEST');
+      if (!scoped(principal,[command.resourceId])) return denied('FORBIDDEN');
+      const readAt=clock().getTime();
+      const range=calendarRangeDates(command,readAt);
+      if (!range.ok) return range;
+      return readTransaction(db,()=>{
+        const row=activeConfig(db), config=validConfig(row);
+        if (!config) return denied('SCHEDULING_CONFIG_INVALID');
+        if (config.businessTimeZone!=='Asia/Shanghai') return denied('UNSUPPORTED_TIME_ZONE');
+        if (!db.prepare("SELECT 1 FROM scheduling_resources WHERE resource_id=? AND status='active'").get(command.resourceId))
+          return denied('RESOURCE_INACTIVE_OR_UNKNOWN');
+        const result=projectCalendarRange({db,resourceId:command.resourceId,range,
+          compile:date=>compileDay(row,config,command.resourceId,date)});
+        if (!result.ok) return result;
+        return {ok:true,resourceId:command.resourceId,businessTimeZone:config.businessTimeZone,mode:command.mode,
+          startDate:range.startDate,endDate:range.endDate,observedAt:new Date(readAt).toISOString(),
+          snapshotOnly:true,revisions:revisions(db),configVersion:row.config_version,days:result.days};
       });
     },
     previewRequestedWindow({ principal, command, capAtBlockEnd = false }) {

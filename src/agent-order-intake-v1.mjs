@@ -100,7 +100,7 @@ function image(original) {
   return { description, bytes };
 }
 
-export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, capAtBlockEnd,
+export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, calendarRange, capAtBlockEnd,
   reschedulePreview, progress, delivery, now = () => new Date() }) {
   const db = store.db;
   // The existing operations DB is also the dispatch fence. The reservation ID
@@ -205,13 +205,15 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
       return all.length === p.resourceIds.length && all.every(r => p.resourceIds.includes(r));
     };
     if(calendarRead){
-      if(typeof calendar!=='function')return decline(404,'NOT_FOUND');
+      const rangeRead=p.operationId==='calendar-range';
+      const preview=rangeRead?calendarRange:calendar;
+      if(typeof preview!=='function')return decline(404,'NOT_FOUND');
       const command=queryObject(url,'query');
       if(!command||digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
       if(!p.resourceIds.includes(command.resourceId))return decline(403,'FORBIDDEN');
       const viewer=createTrustedPrincipal({subjectId:actor(p),role:'viewer',resourceIds:[command.resourceId]});
       if(!viewer.ok)return decline(403,'FORBIDDEN');
-      const result=calendar({principal:viewer.principal,command,capAtBlockEnd});
+      const result=preview({principal:viewer.principal,command,capAtBlockEnd});
       return {status:result.ok?200:result.code==='FORBIDDEN'?403:422,body:result};
     }
     if(suggesting||progressRead){
