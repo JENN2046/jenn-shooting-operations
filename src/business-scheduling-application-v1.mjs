@@ -123,6 +123,9 @@ export function createBusinessSchedulingApplication({ db, writeAdmissionControl,
     },
     recordActualEvent(input) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?runEvent(input):denied('BUSINESS_SCHEMA12_REQUIRED');},
     createOrder(input) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?orders.create(input):denied('BUSINESS_SCHEMA12_REQUIRED');},
+    createOrderFromIntake(input) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?orders.createFromIntake(input):denied('BUSINESS_SCHEMA12_REQUIRED');},
+    editOrderFromIntake(input) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?orders.editFromIntake(input):denied('BUSINESS_SCHEMA12_REQUIRED');},
+    inspectPendingOrder(requestId) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?orders.inspectPending(requestId):denied('BUSINESS_SCHEMA12_REQUIRED');},
     editOrder(input) {return db.prepare('SELECT 1 FROM schema_migrations WHERE version=12').get()?orders.edit(input):denied('BUSINESS_SCHEMA12_REQUIRED');},
     readManagement({ principal }) {
       const ownTransaction=!db.isTransaction;

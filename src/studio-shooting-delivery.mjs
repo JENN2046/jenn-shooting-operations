@@ -1,7 +1,10 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 
 const fail=(status,code)=>{throw Object.assign(new Error(code),{status,code});};
 const key=/^[!-~]{1,256}$/u;
+const recordOnlyPrefix='record-only:';
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const recordPrefix=scope=>recordOnlyPrefix+hash(JSON.stringify([scope.issuer,scope.ownerId,scope.resourceIds,scope.operationId]))+':';
 const deliverable=state=>['approved','scheduled','shooting_completed'].includes(state);
 // Accept literal company-share paths, not URLs to arbitrary sites or files to dereference.
 function shareParts(path) {
@@ -15,7 +18,7 @@ function shareParts(path) {
   return parts;
 }
 
-export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,authorizeOwner,reviewStatus,shareRoots,recipientFor}) {
+export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,authorizeOwner,reviewStatus,shareRoots,recipientFor,confirmedOwnerId,findFormalOrder}) {
   const roots=shareRoots.map(shareParts);
   if(!roots.length||roots.some(r=>!r))throw Error('STUDIO_DELIVERY_ROOT_REQUIRED');
   if(typeof recipientFor!=='function')throw Error('STUDIO_DELIVERY_RECIPIENT_REQUIRED');
@@ -41,14 +44,15 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
   const current=db.prepare('SELECT max(version) AS v FROM studio_shooting_delivery WHERE intake_id=? AND color=?');
   const allowedPath=path=>{const parts=shareParts(path);return parts&&roots.some(root=>parts.length>root.length&&
     root.every((part,i)=>parts[i]?.toLowerCase()===part.toLowerCase()));};
-  function summary(id,state,ownerOnly=false) {
+  function summary(id,state,ownerOnly=false,includeRecordOnly=true) {
     const latest=new Set(),items=[];
     for(const row of rows.iterate(id)){
+      if(!includeRecordOnly&&row.id.startsWith(recordOnlyPrefix))continue;
       const {color,version,path,notify,confirmed,retry_id}=row;
       const outdated=latest.has(color);
       if(ownerOnly&&outdated)continue;
       latest.add(color);
-      let notification=notify;
+      let notification=row.id.startsWith(recordOnlyPrefix)?'not_requested':notify;
       if(notify==='unknown'&&retry_id)notification='not_sent';
       if(notification==='pending'||notification==='not_sent'){
         if(!deliverable(state))notification='withheld';
@@ -62,7 +66,7 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
   function view(subject,id) {
     const application=active(id);
     if(!application||application.subject!==subject||application.revoked)fail(404,'STUDIO_SHOOTING_NOT_FOUND');
-    const items=summary(id,reviewStatus(id).state), latest=new Map();
+    const items=summary(id,reviewStatus(id).state,false,false), latest=new Map();
     for(const row of items)if(!latest.has(row.color))latest.set(row.color,row);
     const variants=JSON.parse(application.payload).variants;
     const visible=items.filter(item=>item.notification!=='withheld');
@@ -102,6 +106,74 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
     }catch(e){db.exec('ROLLBACK');throw e;}
     return view(application.subject,id);
   }
+  function linked(orderId) {
+    const formal=findFormalOrder?.(orderId);
+    if(!formal)return null;
+    const application=active(formal.intakeId);
+    const status=reviewStatus(formal.intakeId);
+    if(!application||application.revoked||status.orderId!==orderId)return null;
+    const payload=JSON.parse(application.payload);
+    // The original intake AND the canonical order agree; never infer color
+    // from a filename, note, same SKU on another order, or caller.
+    if(payload.sku!==formal.sku || !Array.isArray(payload.variants)||!payload.variants.length)return null;
+    return {application,status,payload,formal};
+  }
+  function confirmedPaths(orderId) {
+    const target=linked(orderId);
+    if(!target)return {state:'not_tracked_for_order'};
+    const items=summary(target.formal.intakeId,target.status.state);
+    return {state:items.length?'paths_recorded':'not_recorded',sku:target.formal.sku,
+      colors:target.payload.variants.map(v=>v.color),items,shareAccess:'not_verified'};
+  }
+  function recordReceipt(scope, readExact=false) {
+    const prefix=recordPrefix(scope);
+    const matches=db.prepare('SELECT * FROM studio_shooting_delivery WHERE id LIKE ? LIMIT 2').all(prefix+'%');
+    if(matches.length>1)fail(409,'STUDIO_DELIVERY_RECEIPT_UNVERIFIED');
+    const row=matches[0];
+    if(!row)return {ok:true,state:'not_observed'};
+    const orderId=findFormalOrder?.(null,row.intake_id)?.orderId;
+    const target=orderId&&linked(orderId);
+    if(!target||row.owner!==confirmedOwnerId||row.notify!=='unknown'||row.transport_receipt!==null)
+      fail(409,'STUDIO_DELIVERY_RECEIPT_UNVERIFIED');
+    const receipt={orderId,sku:target.formal.sku,color:row.color,version:row.version,path:row.path};
+    if(readExact&&row.id!==prefix+hash(JSON.stringify([scope.workId,scope.intentDigest,receipt])))
+      fail(409,'IDEMPOTENCY_KEY_REUSE');
+    return {ok:true,state:'registered',operationId:scope.operationId,receipt:{...receipt,
+      confirmedBy:row.owner,confirmedAt:new Date(row.confirmed).toISOString(),
+      notification:'not_requested',shareAccess:'not_verified'}};
+  }
+  function recordConfirmedPath({scope,command}) {
+    // Private runtime port only. The HTTP verifier supplies the exact, signed
+    // Kaka operation AFTER Core's trusted human confirmation. Owner identity
+    // is this existing studio runtime's owner binding, never a caller value.
+    if(writeAdmission()!==true)fail(503,'WRITE_ADMISSION_DISABLED');
+    if(typeof confirmedOwnerId!=='string'||!confirmedOwnerId||!findFormalOrder)fail(404,'STUDIO_DELIVERY_UNAVAILABLE');
+    const target=linked(command.orderId);
+    if(!target)fail(409,'STUDIO_DELIVERY_ORDER_LINK_REQUIRED');
+    if(target.status.state!=='shooting_completed')fail(409,'STUDIO_DELIVERY_SHOOTING_NOT_COMPLETED');
+    if(command.sku!==target.formal.sku||!target.payload.variants.some(v=>v.color===command.color)||
+      !Number.isSafeInteger(command.version)||command.version<1||command.version>999||!allowedPath(command.path))
+      fail(422,'STUDIO_DELIVERY_INVALID');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const prior=recordReceipt(scope,true);
+      if(prior.state==='registered'){db.exec('COMMIT');return prior;}
+      const latest=current.get(target.formal.intakeId,command.color).v??0;
+      if(command.version!==latest+1)fail(409,'STUDIO_DELIVERY_VERSION_OUT_OF_SEQUENCE');
+      const {orderId,sku,color,version,path}=command;
+      const id=recordPrefix(scope)+hash(JSON.stringify([scope.workId,scope.intentDigest,{orderId,sku,color,version,path}]));
+      // Never enter the legacy sender's pending queue. Unknown is the
+      // old-schema non-dispatchable storage sentinel; record-only IDs project
+      // the actual state, "notification not requested". There is no bearer,
+      // URL visit, read/write of the path, or network delivery at this point.
+      db.prepare("INSERT INTO studio_shooting_delivery VALUES(?,?,?,?,?,?,?,'unknown',NULL)")
+        .run(id,target.formal.intakeId,color,version,path,confirmedOwnerId,clock());
+      const result=recordReceipt(scope,true);
+      db.exec('COMMIT');
+      return result;
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+
   async function sendNext(sendPrivate) {
     if(writeAdmission()!==true)return {state:'disabled'};
     let row,recipient,hasUnmapped=false;
@@ -144,5 +216,5 @@ export function createStudioShootingDelivery({db,clock=Date.now,writeAdmission,a
     }catch{/* outcome remains unknown; reconcile from original transport receipt */}
     return {state:'unknown',id:row.id};
   }
-  return {confirm,view,sendNext,ownerItems};
+  return {confirm,view,sendNext,ownerItems,confirmedPaths,recordConfirmedPath,recordReceipt};
 }

@@ -128,7 +128,14 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
   const shootingDelivery=shootingReview && shootingIntake.delivery && createStudioShootingDelivery({
     db,clock,writeAdmission:shootingIntake.writeAdmission, reviewStatus:shootingReview.status,
     authorizeOwner:shootingReview.authorize,shareRoots:shootingIntake.delivery.shareRoots,
-    recipientFor:shootingIntake.delivery.recipientFor
+    recipientFor:shootingIntake.delivery.recipientFor,confirmedOwnerId:shootingIntake.ownerSubjectId,
+    findFormalOrder:(orderId,intakeId)=>{
+      if(!orderId&&!intakeId)return null;
+      const query=orderId?"id=? AND source_operation_id LIKE 'coffer-intake:%'":'source_operation_id=?';
+      const row=orderDb.prepare('SELECT id,sku,source_operation_id FROM requests_v2 WHERE '+query).get(orderId??'coffer-intake:'+intakeId);
+      if(!row||orderDb.prepare('SELECT COUNT(*) n FROM requests_v2 WHERE source_operation_id=?').get(row.source_operation_id).n!==1)return null;
+      return {orderId:row.id,sku:row.sku,intakeId:row.source_operation_id.slice('coffer-intake:'.length)};
+    }
   });
   const channelStatus=shootingReview && typeof shootingIntake.channelStatusSubject==='function'
     ? shootingIntake.channelStatusSubject : null;
@@ -424,7 +431,10 @@ export function createStudioCoordinationRuntime({filename,origin,orderDb,core,au
     return true;
   }
   if(recoveryOnly)return {handle,recoveryOnly:true,decisionsEnabled:true,close(){investigation?.close();db.close();}};
-  return {handle,issueVerifiedInvite,revoke,...(shootingDelivery&&{sendShootingDelivery:shootingDelivery.sendNext}),decisionsEnabled:Boolean(decisions),close(){investigation?.close();db.close();}};
+  return {handle,issueVerifiedInvite,revoke,...(shootingDelivery&&{sendShootingDelivery:shootingDelivery.sendNext,agentDelivery:Object.freeze({
+    confirmedPaths:shootingDelivery.confirmedPaths,recordConfirmedPath:shootingDelivery.recordConfirmedPath,
+    recordReceipt:shootingDelivery.recordReceipt
+  })}),decisionsEnabled:Boolean(decisions),close(){investigation?.close();db.close();}};
 }
 
 export function createStudioCoordinationCoreClient({origin,credential,storageId}) {
