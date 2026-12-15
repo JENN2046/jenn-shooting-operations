@@ -1,3 +1,4 @@
+import {createAgentOrderIntakeV1,intakeRoute} from './agent-order-intake-v1.mjs';
 import {studioAuthorityRoute} from './studio-coordination-submit.mjs';
 import { readStudioAvailability, readStudioAvailabilityRange, readStudioOvertimePrecheck } from './studio-coordination-read.mjs';
 import {readPublicSchedulingBoard} from './scheduling-board-read-model.mjs';
@@ -278,6 +279,7 @@ export function createHttpApp({
   conversationBoundary = null,
   kakaBoardRuntime = null,
   browserSessionRuntime = null,
+  jsoOrderIntakeAuthorityFile = null,
   ownerField = null,
   publicBoardEnabled = false,
   studioCoordinationEnabled = false,
@@ -324,6 +326,8 @@ export function createHttpApp({
     throw new TypeError('valid write admission control is required');
   }
 
+  const orderIntake = jsoOrderIntakeAuthorityFile && typeof scheduling?.createOrderFromIntake === 'function'
+    ? createAgentOrderIntakeV1({authorityFile:jsoOrderIntakeAuthorityFile,store,create:scheduling.createOrderFromIntake}) : null;
   return async function app(request, response) {
     securityHeaders(response);
     const url = new URL(request.url, 'http://local.invalid');
@@ -345,6 +349,11 @@ export function createHttpApp({
         });
       }
 
+      if(url.pathname.startsWith(intakeRoute+'/')){
+        if(!orderIntake)return sendJson(response,404,{ok:false,code:'NOT_FOUND'});
+        const result=await orderIntake(request,url,readJson);
+        return sendJson(response,result.status,result.body);
+      }
       if(kakaBoardRuntime&&await kakaBoardRuntime.handle(request,response,url))return;
       if(kakaBoardRuntime&&request.method==='GET'&&(!url.search||url.search==='?v=r1a')){
         const view = new Map([['/kaka-board','kaka-board.html'],['/kaka-board.js','kaka-board.js'],['/kaka-board.css','kaka-board.css']]).get(url.pathname);

@@ -6,19 +6,25 @@ import {canonicalJsonSchedulingV1 as json,digestCanonicalJsonSchedulingV1 as dig
 import {assertSchedulingQuiescenceV1} from './sqlite-scheduling-quiescence-v1.mjs';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const exact=(v,keys)=>v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+export const validV3FlatOrder = sub => ['模特','场景','产品3D主图','细节图','功能图'].includes(sub.shootingSubtype)
+  && sub.productionType==='平面' && (sub.kind==='静物'||sub.kind===sub.shootingSubtype);
 export function createBusinessOrderV3({db,now,refreshProjections,writeAdmission}) {
  const authorized=p=>validateTrustedPrincipal(p).ok&&p.role==='administrator'&&(()=>{const r=db.prepare('SELECT resource_id FROM scheduling_resources').all();return r.length>0&&r.every(x=>p.resourceIds.includes(x.resource_id));})();
- function mutate({command,principal},edit=false){
+ function mutate({command,principal},edit=false,delegate=null){
+  const permit=()=>delegate===null ? authorized(principal) : !edit && command?.submission?.operationId===delegate.operationId
+    && /^vcp-kaka:[A-Za-z0-9_-]{1,160}$/u.test(delegate.actorId) && Array.isArray(delegate.resourceIds)
+    && (()=>{const r=db.prepare('SELECT resource_id FROM scheduling_resources').all();
+      return r.length>0&&r.length===delegate.resourceIds.length&&r.every(x=>delegate.resourceIds.includes(x.resource_id));})();
   if(!writeAdmission())return {ok:false,code:'WRITE_ADMISSION_DISABLED'};
-  if(!authorized(principal))return {ok:false,code:'FORBIDDEN'};
+  if(!permit())return {ok:false,code:'FORBIDDEN'};
   const keys=['submission','expectedScheduleRevision','expectedProjectionRevision',...(edit?['requestId']:[])];
-  if(!exact(command,keys)||!validateV3Submission(command.submission).ok||!['模特','场景','产品3D主图','细节图','功能图'].includes(command.submission.shootingSubtype)
-    ||command.submission.productionType!=='平面'||(command.submission.kind!=='静物'&&command.submission.kind!==command.submission.shootingSubtype)
+  if(!exact(command,keys)||!validateV3Submission(command.submission).ok||!validV3FlatOrder(command.submission)
     ||!Number.isSafeInteger(command.expectedScheduleRevision)||!Number.isSafeInteger(command.expectedProjectionRevision))return {ok:false,code:'INVALID_REQUEST'};
   const sub=command.submission,operationId=sub.operationId,kind=edit?'business.order.edit.v3':'business.order.create.v3';
-  const requestDigest=digest({kind,actor:principal.subjectId,command});
+  const actor=delegate?.actorId??principal.subjectId, role=delegate===null?principal.role:"jso-agent-intake";
+  const requestDigest=digest({kind,actor,command});
   try {db.exec('BEGIN IMMEDIATE');assertSchedulingQuiescenceV1({db,now});
-   if(!writeAdmission()||!authorized(principal))fail('FORBIDDEN');
+   if(!writeAdmission()||!permit())fail('FORBIDDEN');
    if(schedulingOperationIdOwnedByOtherV1(db,operationId,['operation']))fail('IDEMPOTENCY_KEY_REUSE');
    const previous=db.prepare('SELECT * FROM operations WHERE operation_id=?').get(operationId);
    if(previous){if(previous.kind!==kind||previous.request_digest!==requestDigest)fail('IDEMPOTENCY_KEY_REUSE');const result=JSON.parse(previous.response_json);db.exec('COMMIT');return {...result,replayed:true};}
@@ -39,16 +45,19 @@ export function createBusinessOrderV3({db,now,refreshProjections,writeAdmission}
     requested_by:sub.requestedBy.trim(),desired_date:sub.desiredDate,note:sub.note,core_brief_summary:sub.coreBriefSummary,
     brief_url:sub.briefUrl??prior?.brief_url??null,hero_asset_id:sub.heroAssetId??prior?.hero_asset_id??null,sample_status:sub.sampleStatus,sample_shelf_id:sub.sampleShelfId??prior?.sample_shelf_id??null,
     lighting_preset:sub.lightingPreset,reflectivity:sub.reflectivity,priority:sub.priority,business_updated_at:at};
-   const response={ok:true,operationId,requestId:id,actor:principal.subjectId,projectionRevision:counters.projection_revision+1,scheduleRevision:counters.schedule_revision,createdAt:at};
+   const response={ok:true,operationId,requestId:id,actor,projectionRevision:counters.projection_revision+1,scheduleRevision:counters.schedule_revision,createdAt:at};
    db.prepare('INSERT INTO operations(operation_id,kind,response_json,created_at,request_digest) VALUES(?,?,?,?,?)').run(operationId,kind,json(response),at,requestDigest);
    if(edit)db.prepare(`UPDATE requests_v2 SET ${Object.keys(values).map(k=>k+'=?').join(',')} WHERE id=?`).run(...Object.values(values),id);
    else {const row={id,source_ordinal:ordinal,...values,v1_status_mode:'canonical',request_lifecycle:'open',lifecycle_provenance:'domain_command',source:'submission',business_created_at:at,imported_at:at,v1_assets_present:1,v1_request_present:1,source_operation_id:operationId};db.prepare(`INSERT INTO requests_v2(${Object.keys(row).join(',')}) VALUES(${Object.keys(row).map(()=>'?').join(',')})`).run(...Object.values(row));}
    sub.uploadIds.forEach((assetId,index)=>{if(db.prepare('UPDATE uploads SET claimed_task_id=?,claimed_order=? WHERE id=? AND claimed_task_id IS NULL AND operation_id=?').run(id,index,assetId,operationId).changes!==1)fail('INVALID_UPLOAD_REFERENCE');});
    db.prepare('UPDATE revision_counters SET projection_revision=?,updated_at=? WHERE id=1').run(response.projectionRevision,at);
    refreshProjections({db,projectionRevision:response.projectionRevision,scheduleRevision:response.scheduleRevision,updatedAt:at});
-   db.prepare('INSERT INTO audit_log(action,role,entity_id,revision,result,created_at) VALUES(?,?,?,?,?,?)').run(kind,principal.role,id,response.projectionRevision,'success',at);
+   db.prepare('INSERT INTO audit_log(action,role,entity_id,revision,result,created_at) VALUES(?,?,?,?,?,?)').run(kind,role,id,response.projectionRevision,'success',at);
    db.exec('COMMIT');return response;
   }catch(e){if(db.isTransaction)db.exec('ROLLBACK');return {ok:false,code:e.code??'ORDER_WRITE_FAILED'};}
  }
- return {create:input=>mutate(input),edit:input=>mutate(input,true)};
+ return {create:input=>mutate(input),edit:input=>mutate(input,true),
+   // Internal port only: callable by the single-operation HTTP authority, not
+   // an authenticated principal extension or a new grant on management APIs.
+   createFromIntake:({command,...delegate})=>mutate({command},false,delegate)};
 }
