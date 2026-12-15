@@ -1,3 +1,4 @@
+import { createAgentExactScheduleV1 } from './agent-exact-schedule-v1.mjs';
 import { calendarRangeDates, projectCalendarRange } from './agent-calendar-range-v1.mjs';
 import { firstSlot } from './deterministic-scheduler-v1.mjs';
 import { readAgentBusinessFactsV3 } from './agent-business-facts-v3.mjs';
@@ -70,7 +71,9 @@ export function createAgentSchedulingServiceV1({ db, proposalStore, application,
     || typeof application?.reschedule !== 'function' || typeof writeAdmissionControl?.isDisabled !== 'function') {
     throw new TypeError('trusted database, proposal store, application and write-admission control required');
   }
+  const exactSchedule=createAgentExactScheduleV1({db,proposalStore,writeAdmissionControl,clock});
   return Object.freeze({
+    exactSchedule,
     previewShift({principal, command}) {
       if (!exact(command,['operationId','scheduleItemId','resourceId','minutes','expectedScheduleRevision','expectedProjectionRevision'])) return denied('INVALID_REQUEST');
       if (!scoped(principal,[command.resourceId])) return denied('FORBIDDEN');

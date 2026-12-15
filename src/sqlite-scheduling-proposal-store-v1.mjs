@@ -208,17 +208,24 @@ export function createSqliteSchedulingProposalStoreV1({ db, assembleInput, now,
   // Only adoptPreview owns this synchronous transaction scope. Ordinary callers
   // retain the original transaction boundaries; no generic nested-transaction bypass.
   let atomicAdoption = false;
+  let exactOrder = null;
   const runTransaction = (database, begin, work) => atomicAdoption ? work() : transaction(database, begin, work);
   const expectedMatches = (proposal, expected) => ['inputDigest', 'resultDigest', 'baseScheduleRevision', 'configVersion', 'configDigest']
     .every(key => proposal[key] === expected[key]);
 
-  function readAssembled(command, active) {
+  function readAssembled(command, active, exact = exactOrder) {
     let assembled;
     try {
       assembled = assembleInput({ db, command, activeConfig: active });
     } catch (error) {
       return denied(ASSEMBLER_DENIALS.has(error?.message) ? error.message
         : 'SCHEDULING_INPUT_ASSEMBLY_FAILED');
+    }
+    if (exact) {
+      if (active.config.schemaVersion!==3||active.config.externalNotifications!=='disabled')
+        return denied('EXACT_SCHEDULE_LOCAL_ONLY_REQUIRED');
+      assembled={...assembled,candidates:assembled.candidates.filter(item=>item.requestId===exact.requestId)};
+      if(assembled.candidates.length!==1)return denied('ORDER_NOT_PENDING_SCHEDULE');
     }
     const admitted = normalizeSchedulingInput(assembled);
     if (!admitted.ok) return denied('SCHEDULING_INPUT_INVALID');
@@ -241,7 +248,7 @@ export function createSqliteSchedulingProposalStoreV1({ db, assembleInput, now,
 
   return Object.freeze({
     /** Computes from a consistent read snapshot; never inserts a draft or a receipt. */
-    preview(commandInput, trustedActor) {
+    preview(commandInput, trustedActor, { exact = null } = {}) {
       const generation = buildSchedulingProposalGenerationCommandV1(commandInput);
       if (!generation.ok) return generation;
       if (typeof trustedActor !== 'string' || !trustedActor.length
@@ -251,7 +258,7 @@ export function createSqliteSchedulingProposalStoreV1({ db, assembleInput, now,
         const active = readActiveConfig(db), revision = readRevision(db);
         if (!active) return denied('SCHEDULING_CONFIG_NOT_ACTIVE');
         if (revision === null) return denied('SCHEDULING_REVISION_NOT_READY');
-        const input = readAssembled(generation.command, active);
+        const input = readAssembled(generation.command, active, exact);
         if (!input.ok) return input;
         if (input.input.baseScheduleRevision !== revision) return denied('SCHEDULING_INPUT_INVALID');
         const computed = generateDeterministicScheduleV1(input.input, active.config);
@@ -261,13 +268,14 @@ export function createSqliteSchedulingProposalStoreV1({ db, assembleInput, now,
           proposalId: `sp_${digestCanonicalJsonSchedulingV1({domain:'scheduling-proposal-generation-id-v1',operationId:generation.command.operationId}).slice('sha256:'.length)}`,
           inputDigest: input.inputDigest, resultDigest: computed.resultDigest,
           baseScheduleRevision: revision, configVersion: active.config_version, configDigest: active.config_digest,
+          ...(exact&&{projectionRevision:db.prepare('SELECT projection_revision AS value FROM revision_counters WHERE id=1').get()?.value}),
           proposedItems: computed.result.proposedItems, diagnostics: computed.result.diagnostics,
         } };
       });
     },
 
     /** Exact preview proof + existing generation/acceptance, committed together or not at all. */
-    adoptPreview(input, principal, { executionGuard = () => true } = {}) {
+    adoptPreview(input, principal, { executionGuard = () => true, exact = null } = {}) {
       if (typeof executionGuard !== 'function') return denied('INVALID_EXECUTION_GUARD');
       const proof = input?.expectedPreview;
       if (!input || Object.keys(input).sort().join(',') !== 'decision,expectedPreview,generationCommand'
@@ -283,15 +291,26 @@ export function createSqliteSchedulingProposalStoreV1({ db, assembleInput, now,
       try {
         return transaction(db, 'BEGIN IMMEDIATE', () => {
           atomicAdoption = true;
+          exactOrder = exact;
           try {
+            if(exact&&db.prepare('SELECT projection_revision AS value FROM revision_counters WHERE id=1').get()?.value!==exact.projectionRevision)
+              rollbackDenial(denied('SCHEDULING_PREVIEW_CHANGED'));
             const generated = this.generate(input.generationCommand, principal.subjectId, proof);
             if (!generated.ok) rollbackDenial(generated);
             if (input.decision?.proposalId !== generated.proposal.proposalId) rollbackDenial(denied('PREVIEW_PROPOSAL_MISMATCH'));
+            if(exact){
+              const items=JSON.parse(generated.proposal.proposedItemsJson);
+              const item=items[0];
+              if(items.length!==1||input.decision.decisionType!=='accept'||input.decision.selectedProposalItemIds?.length!==1||
+                input.decision.selectedProposalItemIds[0]!==item.proposalItemId||
+                ['requestId','resourceId','plannedStart','plannedEnd','bufferAfterMinutes'].some(key=>item[key]!==exact[key]))
+                rollbackDenial(denied('EXACT_SCHEDULE_PREVIEW_CHANGED'));
+            }
             const accepted = this.accept(input.decision, principal);
             if (!accepted.ok || !['accept','partiallyAccept'].includes(accepted.receipt?.decisionType)) rollbackDenial(accepted.ok ? denied('SCHEDULING_PREVIEW_STALE') : accepted);
             if (executionGuard() !== true) rollbackDenial(denied('AGENT_EXECUTION_WINDOW_CLOSED'));
             return accepted;
-          } finally { atomicAdoption = false; }
+          } finally { atomicAdoption = false; exactOrder = null; }
         });
       } catch (error) { if (error.adoptionDenial) return error.adoptionDenial; throw error; }
     },

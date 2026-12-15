@@ -330,6 +330,7 @@ export function createHttpApp({
     ? createAgentOrderIntakeV1({authorityFile:jsoOrderIntakeAuthorityFile,store,create:scheduling.createOrderFromIntake,
         edit:scheduling.editOrderFromIntake,inspect:scheduling.inspectPendingOrder,calendar:scheduling.agentService?.previewRequestedWindow,
         calendarRange:scheduling.agentService?.readCalendarRange,
+        exactSchedule:scheduling.agentService?.exactSchedule,
         reschedulePreview:scheduling.agentService?.previewRescheduleSuggestion?.bind(scheduling.agentService),
         progress:scheduling.agentService?.readShootingProgress,delivery:studioShootingRuntime?.agentDelivery,
         capAtBlockEnd:studioCapBufferAtBlockEnd}) : null;
