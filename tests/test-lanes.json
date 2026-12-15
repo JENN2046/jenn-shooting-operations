@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "auditCommit": "4b4e145394ccb7c84f174f37a307c5ff8cdf4ed8",
   "tests": [
+    {"file":"agent-calendar-range.test.mjs","lanes":["current"],"invariant":"Signed read-only day/week/range snapshots distinguish booked time, buffers, temporary holds, breaks and nonbusiness without widening scope or writing."},
+    {"file":"agent-exact-schedule.test.mjs","lanes":["current"],"invariant":"One reviewed exact order slot uses atomic canonical acceptance, rechecks versions and buffers, and resolves a lost response only via the original receipt."},
     {"file":"agent-reschedule-progress-delivery.test.mjs","lanes":["current"],"invariant":"Canonical read-only reschedule preview, shooting and delivery separation, linked owner-approved path registration without notification."},
     {
       "file": "agent-calendar-pending-edit.test.mjs",

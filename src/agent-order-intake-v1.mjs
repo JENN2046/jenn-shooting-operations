@@ -7,6 +7,7 @@ import { validateV3Submission } from './contract-validator.mjs';
 import { validV3FlatOrder, validPendingOrderEdit } from './business-order-v3.mjs';
 
 import { createTrustedPrincipal } from './authorization-v2.mjs';
+import { exactScheduleOperation, scopeNote, workNote } from './agent-exact-schedule-v1.mjs';
 
 export const intakeRoute = '/api/v3/agent/order-intake';
 const id = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
@@ -29,12 +30,14 @@ const maxImages = 40 * 1024 * 1024;
 const purpose = 'jso-pending-order-v1';
 const editPurpose = 'jso-order-edit-v1';
 const calendarPurpose = 'jso-calendar-preview-v1';
+const exactPreviewPurpose='jso-exact-schedule-preview-v1';
+const exactWritePurpose='jso-exact-schedule-v1';
 const inspectPurpose = 'jso-order-inspect-v1';
 const reschedulePurpose='jso-reschedule-preview-v1';
 const progressPurpose='jso-shooting-progress-v1';
 const deliveryPurpose='jso-delivery-registration-v1';
 const deliveryOperation=/^JSO-DELIVERY:[A-Za-z0-9_-]{8,100}$/u;
-const allowedCapabilities = new Set(['create','edit','calendar','reschedule_preview','progress','record_delivery']);
+const allowedCapabilities = new Set(['create','edit','calendar','reschedule_preview','progress','record_delivery','schedule_exact']);
 const orderKey=/^[A-Za-z0-9][A-Za-z0-9._:-]{1,159}$/u;
 const field=(value,max)=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=max&&value.isWellFormed()&&!/[\u0000-\u001f\u007f]/u.test(value);
 const canonical64 = /^[A-Za-z0-9_-]+$/u;
@@ -75,7 +78,7 @@ function proof(request, authority, now) {
         !verify(null, packet, authority.key, sig)) return null;
     const claim = JSON.parse(packet);
     if (!exact(claim, ['purpose', 'ownerId', 'workId', 'operationId', 'resourceIds', 'method', 'intentDigest', 'expiresAt']) ||
-      ![purpose,editPurpose,calendarPurpose,inspectPurpose,reschedulePurpose,progressPurpose,deliveryPurpose].includes(claim.purpose) || claim.ownerId !== authority.ownerId ||
+      ![purpose,editPurpose,calendarPurpose,exactPreviewPurpose,exactWritePurpose,inspectPurpose,reschedulePurpose,progressPurpose,deliveryPurpose].includes(claim.purpose) || claim.ownerId !== authority.ownerId ||
       typeof claim.workId !== 'string' || !identity.test(claim.workId) ||
       typeof claim.operationId !== 'string' || !id.test(claim.operationId) || claim.operationId.startsWith('jso-intake-attempt:') ||
       !resourceScope(claim.resourceIds) || claim.resourceIds.length !== authority.resourceIds.length ||
@@ -100,8 +103,8 @@ function image(original) {
   return { description, bytes };
 }
 
-export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, capAtBlockEnd,
-  reschedulePreview, progress, delivery, now = () => new Date() }) {
+export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, inspect, calendar, calendarRange, capAtBlockEnd,
+  reschedulePreview, progress, delivery, exactSchedule, now = () => new Date() }) {
   const db = store.db;
   // The existing operations DB is also the dispatch fence. The reservation ID
   // uses a distinct prefix; it is not another workflow, order, or receipt store.
@@ -184,18 +187,22 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
     if(!p)return decline(403,'FORBIDDEN');
     const base=intakeRoute+'/'+encodeURIComponent(p.operationId);
     const calendarRead=p.purpose===calendarPurpose;
+    const exactPreview=p.purpose===exactPreviewPurpose;
+    const exactCommit=p.purpose===exactWritePurpose;
     const inspectRead=p.purpose===inspectPurpose;
     const editing=p.purpose===editPurpose;
     const suggesting=p.purpose===reschedulePurpose;
     const progressRead=p.purpose===progressPurpose;
     const registering=p.purpose===deliveryPurpose;
-    const capability=calendarRead?'calendar':editing||inspectRead?'edit':suggesting?'reschedule_preview':
+    const capability=calendarRead||exactPreview?'calendar':exactCommit?'schedule_exact':editing||inspectRead?'edit':suggesting?'reschedule_preview':
       progressRead?'progress':registering?'record_delivery':'create';
-    const target=calendarRead?intakeRoute+'/preview_calendar':suggesting?base+'/preview_reschedule':
+    const target=calendarRead?intakeRoute+'/preview_calendar':exactPreview?intakeRoute+'/preview_exact_schedule':exactCommit?base+'/exact_schedule':suggesting?base+'/preview_reschedule':
       progressRead?intakeRoute+'/shooting_progress':registering?base+'/delivery_registration':editing||inspectRead?base+'/edit':base;
     if (!binding.capabilities.includes(capability)||url.pathname!==target||
       (registering!==p.operationId.startsWith('JSO-DELIVERY:'))||
-      (calendarRead||inspectRead||suggesting||progressRead ? request.method!=='GET'||!p.intentDigest : Boolean(url.search))) return decline(403, 'FORBIDDEN');
+      (exactCommit!==exactScheduleOperation.test(p.operationId))||
+      (exactPreview&&p.operationId!=='exact-slot-preview')||
+      (calendarRead||exactPreview||inspectRead||suggesting||progressRead ? request.method!=='GET'||!p.intentDigest : Boolean(url.search))) return decline(403, 'FORBIDDEN');
     const bound = () => {
       const current = readAuthority(authorityFile), nowMs = now().getTime();
       return current && current.bindingId === binding.bindingId && current.expiresAt > nowMs && p.expiresAt > nowMs;
@@ -204,14 +211,45 @@ export function createAgentOrderIntakeV1({ authorityFile, store, create, edit, i
       const all = db.prepare('SELECT resource_id FROM scheduling_resources ORDER BY resource_id').all().map(x => x.resource_id);
       return all.length === p.resourceIds.length && all.every(r => p.resourceIds.includes(r));
     };
+    if(exactPreview||exactCommit){
+      if(!exactSchedule)return decline(404,'NOT_FOUND');
+      const send=result=>({status:result.ok?200:result.code==='FORBIDDEN'?403:422,body:result});
+      const scope=scopeNote(p,sha(binding.publicKeySpki));
+      const note=p.intentDigest===null?scope:scope+':'+workNote(p);
+      if(exactCommit&&request.method==='GET'){
+        const viewer=createTrustedPrincipal({subjectId:actor(p),role:'viewer',resourceIds:p.resourceIds});
+        if(!viewer.ok||!bound())return decline(403,'FORBIDDEN');
+        return withMainSnapshot(()=>send(exactSchedule.receipt({operationId:p.operationId,principal:viewer.principal,
+          note, matchNote:p.intentDigest!==null})));
+      }
+      if(!exactPreview&&!/^application\/json(?:\s*;|$)/iu.test(request.headers['content-type']??''))
+        return decline(415,'INVALID_CONTENT_TYPE');
+      const command=exactPreview?queryObject(url,'query'):await readJson(request,4096);
+      if(!command||digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
+      if(!p.resourceIds.includes(command.resourceId)||!bound())return decline(403,'FORBIDDEN');
+      if(!exactPreview&&command.operationId!==p.operationId)return decline(409,'INTENT_CHANGED');
+      // This role is a local, one-resource argument to the existing canonical
+      // acceptance use case. Neither client nor Kaka receives a JSO credential.
+      const admitted=createTrustedPrincipal({subjectId:actor(p),role:exactPreview?'viewer':'scheduler',resourceIds:[command.resourceId]});
+      if(!admitted.ok)return decline(403,'FORBIDDEN');
+      try {
+        return send(exactPreview?exactSchedule.prepare({principal:admitted.principal,command,workId:p.workId}):
+          exactSchedule.commit({principal:admitted.principal,command,workId:p.workId,note,executionGuard:bound}));
+      } catch (e) {
+        if(e?.code==='SCHEDULING_QUIESCENCE_HELD')return decline(409,e.code);
+        throw e;
+      }
+    }
     if(calendarRead){
-      if(typeof calendar!=='function')return decline(404,'NOT_FOUND');
+      const rangeRead=p.operationId==='calendar-range';
+      const preview=rangeRead?calendarRange:calendar;
+      if(typeof preview!=='function')return decline(404,'NOT_FOUND');
       const command=queryObject(url,'query');
       if(!command||digest(command)!==p.intentDigest)return decline(409,'INTENT_CHANGED');
       if(!p.resourceIds.includes(command.resourceId))return decline(403,'FORBIDDEN');
       const viewer=createTrustedPrincipal({subjectId:actor(p),role:'viewer',resourceIds:[command.resourceId]});
       if(!viewer.ok)return decline(403,'FORBIDDEN');
-      const result=calendar({principal:viewer.principal,command,capAtBlockEnd});
+      const result=preview({principal:viewer.principal,command,capAtBlockEnd});
       return {status:result.ok?200:result.code==='FORBIDDEN'?403:422,body:result};
     }
     if(suggesting||progressRead){
